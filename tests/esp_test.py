@@ -69,6 +69,38 @@ class EspTest(unittest.TestCase):
         self.assertEqual(unpack("<BH", vmad[script_end:]), (0, 0))
         self.assertEqual(seq, b"\x00\x08\x00\x01")
 
+    def test_ff_marker_probe_contains_only_a_hidden_faction(self):
+        (ROOT / "artifacts").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / "artifacts") as folder:
+            path = Path(folder) / "AwwwFFMarkerProbe.esp"
+            build = subprocess.run(
+                [sys.executable, str(ROOT / "tests/build_ff_marker_probe.py"), str(path)],
+                capture_output=True, text=True, cwd=ROOT,
+            )
+            self.assertEqual(build.returncode, 0, build.stderr)
+            esp = path.read_bytes()
+
+        tag, header_size, flags, form_id = unpack_from("<4sIII", esp)
+        self.assertEqual((tag, flags, form_id), (b"TES4", 0x200, 0))
+        group_start = 24 + header_size
+        header = dict(fields(esp[24:group_start]))
+        self.assertEqual(set(header), {b"HEDR", b"CNAM", b"MAST", b"DATA"})
+        self.assertEqual(header[b"MAST"], b"Skyrim.esm\0")
+        self.assertEqual(unpack("<fII", header[b"HEDR"])[1:], (2, 0x801))
+        tag, group_size, label, group_type = unpack_from("<4sI4sI", esp, group_start)
+        self.assertEqual((tag, label, group_type), (b"GRUP", b"FACT", 0))
+        self.assertEqual(group_start + group_size, len(esp))
+        faction_start = group_start + 24
+        tag, size, flags, form_id = unpack_from("<4sIII", esp, faction_start)
+        self.assertEqual((tag, flags, form_id), (b"FACT", 0, 0x01000800))
+        self.assertEqual(faction_start + 24 + size, len(esp))
+        self.assertEqual(list(fields(esp[faction_start + 24:])), [
+            (b"EDID", b"AwwwFFMarkerProbeFaction\0"),
+            (b"DATA", b"\x01\0\0\0"),
+            (b"CRVA", bytes(20)),
+            (b"VENV", bytes(12)),
+        ])
+
     def generate(self, output):
         build = subprocess.run(
             [sys.executable, str(ROOT / "game/plugin/build_esp.py"), "--out", str(output)],
