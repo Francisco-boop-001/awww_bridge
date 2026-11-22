@@ -1,0 +1,151 @@
+"""Build a local CHIM package and mod archive from verified inputs."""
+
+import argparse
+from gzip import GzipFile
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+from tarfile import TarInfo, open as open_tar
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN_ID = "awww_bridge"
+SERVER_FILES = (
+    "manifest.json", "preprocessing.php", "context_pre.php", "index.php",
+    "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
+    "lib/host.php", "lib/core_host.php",
+)
+
+
+def archive(entries):
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_STORED) as output:
+        for name, data in sorted(entries.items()):
+            item = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            item.create_system = 3
+            item.external_attr = 0o100644 << 16
+            output.writestr(item, data)
+    return buffer.getvalue()
+
+
+def catalog_archive(entries):
+    buffer = BytesIO()
+    with GzipFile(filename="", fileobj=buffer, mode="wb", mtime=0) as compressed:
+        with open_tar(fileobj=compressed, mode="w") as output:
+            for name, data in sorted(entries.items()):
+                member = TarInfo(name)
+                member.size = len(data)
+                output.addfile(member, BytesIO(data))
+    return buffer.getvalue()
+
+
+def read_pex_size(stream):
+    field = stream.read(2)
+    if len(field) != 2:
+        raise ValueError("Truncated Skyrim PEX")
+    return int.from_bytes(field, "big")
+
+
+def read_pex_string(stream):
+    size = read_pex_size(stream)
+    value = stream.read(size)
+    if len(value) != size:
+        raise ValueError("Truncated Skyrim PEX string")
+    return value
+
+
+def history_only_pex(path):
+    """Strip the compiler's source path, user and host after checking the native symbols."""
+    data = path.read_bytes()
+    script = b"AwwwCHIMBridge.psc"
+    if (path.name != "AwwwCHIMBridge.pex" or len(data) < 16
+            or data[:4] != b"\xfa\x57\xc0\xde" or data[6:8] != b"\0\1"):
+        raise ValueError("Expected the compiled Skyrim AwwwCHIMBridge.pex")
+    stream = BytesIO(data)
+    stream.seek(16)
+    source, _, _ = (read_pex_string(stream) for _ in range(3))
+    if source.replace(b"\\", b"/").rsplit(b"/", 1)[-1].lower() != script.lower():
+        raise ValueError("Unexpected Skyrim PEX source")
+    body_start = stream.tell()
+    symbols = {read_pex_string(stream).lower() for _ in range(read_pex_size(stream))}
+    if not {b"awwwchimbridge", b"aiagentfunctions", b"logmessage"} <= symbols or any(
+        symbol.startswith(b"requestmessage") for symbol in symbols
+    ):
+        raise ValueError("Expected a history-only bridge with logMessage and no reply native")
+    if not stream.read(1):
+        raise ValueError("Truncated Skyrim PEX body")
+    return data[:16] + len(script).to_bytes(2, "big") + script + bytes(4) + data[body_start:]
+
+
+def package(args):
+    server = args.server_dir.resolve()
+    inner = json.loads((server / "manifest.json").read_bytes())
+    version = inner.get("version")
+    if (
+        inner.get("name") != PLUGIN_ID or inner.get("schema_version") != 2
+        or not isinstance(version, str)
+        or re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,63}", version) is None
+    ):
+        raise ValueError("Invalid Awww! server manifest")
+
+    entries = {}
+    for name in SERVER_FILES:
+        source = (server / name).resolve()
+        if not source.is_relative_to(server):
+            raise ValueError(f"Server package input is outside the server directory: {name}")
+        entries[name] = source.read_bytes()
+    payload = {
+        "manifest.json": (json.dumps({
+            "name": PLUGIN_ID, "version": version, "schema_version": 4, "server": {},
+        }, indent=2) + "\n").encode("utf-8"),
+        **{f"server/{name}": data for name, data in entries.items()},
+    }
+    payload["checksums.sha256"] = "".join(
+        f"{sha256(contents).hexdigest()}  {path}\n" for path, contents in sorted(payload.items())
+    ).encode("ascii")
+    dwpkg = archive(payload)
+
+    game = {
+        "AwwwCHIMBridge.esp": (args.plugin_dir / "AwwwCHIMBridge.esp").read_bytes(),
+        "Seq/AwwwCHIMBridge.seq": (args.plugin_dir / "Seq/AwwwCHIMBridge.seq").read_bytes(),
+        "Scripts/AwwwCHIMBridge.pex": history_only_pex(args.pex),
+        "README.txt": args.readme.read_bytes(),
+    }
+    release = {
+        f"AwwwCHIMBridge-{version}.zip": archive({
+            **game,
+            f"CHIM/server-plugins/{PLUGIN_ID}/{version}.dwpkg": dwpkg,
+        }),
+        f"AwwwCHIMBridge-{version}-game-only.zip": archive(game),
+        "chim-plugin.tar.gz": catalog_archive(entries),
+    }
+    checksums = "".join(f"{sha256(data).hexdigest()}  {name}\n" for name, data in sorted(release.items()))
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name, data in {
+        **release,
+        "SHA256SUMS.txt": checksums.encode("ascii"),
+        f"{PLUGIN_ID}-{version}.dwpkg": dwpkg,
+    }.items():
+        path = args.out / name
+        path.write_bytes(data)
+        print(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-dir", type=Path, default=ROOT / "server")
+    parser.add_argument("--plugin-dir", type=Path, default=ROOT / "artifacts/plugin")
+    parser.add_argument("--pex", type=Path, required=True)
+    parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    args = parser.parse_args()
+    try:
+        package(args)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

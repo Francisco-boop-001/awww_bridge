@@ -1,0 +1,85 @@
+from hashlib import sha256
+from pathlib import Path
+from struct import unpack, unpack_from
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def fields(payload):
+    offset = 0
+    while offset < len(payload):
+        kind, size = unpack_from("<4sH", payload, offset)
+        offset += 6
+        end = offset + size
+        if end > len(payload):
+            raise ValueError(f"Truncated subrecord {kind!r}")
+        yield kind, payload[offset:end]
+        offset = end
+
+
+class EspTest(unittest.TestCase):
+    def test_player_alias_quest_and_seq(self):
+        (ROOT / "artifacts").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / "artifacts") as folder:
+            first = self.generate(Path(folder) / "first")
+            second = self.generate(Path(folder) / "second")
+
+        self.assertEqual(tuple(map(sha256_bytes, first)), tuple(map(sha256_bytes, second)))
+        esp, seq = first
+        tag, header_size, flags = unpack_from("<4sII", esp)
+        self.assertEqual(tag, b"TES4")
+        self.assertEqual(flags & 0x200, 0x200)
+        group_start = 24 + header_size
+        header = list(fields(esp[24:group_start]))
+        self.assertEqual([value for kind, value in header if kind == b"MAST"], [b"Skyrim.esm\0"])
+        self.assertAlmostEqual(unpack_from("<f", dict(header)[b"HEDR"])[0], 1.70)
+        self.assertEqual(dict(header)[b"CNAM"], b"CHIM-Awww-dev\0")
+
+        tag, size, label, group_type = unpack_from("<4sI4sI", esp, group_start)
+        self.assertEqual((tag, label, group_type), (b"GRUP", b"QUST", 0))
+        self.assertEqual(group_start + size, len(esp))
+        quest_start = group_start + 24
+        tag, size, _, form_id = unpack_from("<4sIII", esp, quest_start)
+        self.assertEqual(tag, b"QUST")
+        self.assertEqual(form_id, 0x01000800)
+        self.assertEqual(quest_start + 24 + size, len(esp))
+
+        quest = list(fields(esp[quest_start + 24:]))
+        self.assertEqual([value for kind, value in quest if kind == b"ALID"], [b"Player\0"])
+        self.assertEqual([value for kind, value in quest if kind == b"ALFR"], [b"\x14\0\0\0"])
+        quest = dict(quest)
+        self.assertEqual(quest[b"EDID"], b"AwwwCHIMBridgeQuest\0")
+        quest_flags, priority = unpack_from("<HB", quest[b"DNAM"])
+        self.assertEqual(quest_flags & 0x101, 0x101)
+        self.assertEqual(priority, 50)
+
+        vmad = quest[b"VMAD"]
+        self.assertEqual(unpack_from("<HHH", vmad), (5, 2, 0))
+        self.assertEqual(unpack_from("<BHHH", vmad, 6), (2, 0, 0, 1))
+        self.assertEqual(unpack_from("<HhI", vmad, 13), (0, 0, form_id))
+        self.assertEqual(unpack_from("<HHH", vmad, 21), (5, 2, 1))
+        script_start = 27
+        script_size, = unpack_from("<H", vmad, script_start)
+        script_end = script_start + 2 + script_size
+        self.assertEqual(vmad[script_start + 2:script_end], b"AwwwCHIMBridge")
+        self.assertEqual(unpack("<BH", vmad[script_end:]), (0, 0))
+        self.assertEqual(seq, b"\x00\x08\x00\x01")
+
+    def generate(self, output):
+        build = subprocess.run(
+            [sys.executable, str(ROOT / "game/plugin/build_esp.py"), "--out", str(output)],
+            capture_output=True, text=True, cwd=ROOT,
+        )
+        self.assertEqual(build.returncode, 0, build.stderr)
+        return (
+            (output / "AwwwCHIMBridge.esp").read_bytes(),
+            (output / "Seq/AwwwCHIMBridge.seq").read_bytes(),
+        )
+
+
+def sha256_bytes(data):
+    return sha256(data).digest()
