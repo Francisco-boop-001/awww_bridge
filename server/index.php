@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/lib/estrus.php';
+
 (static function (): void {
     header('Content-Type: text/html; charset=UTF-8');
     header('Cache-Control: no-store');
@@ -61,22 +63,43 @@ declare(strict_types=1);
         }
 
         $keys = ['enabled' => 'Record Awww! scenes', 'mention_kisses' => 'Mention kisses and chin holds'];
+        $estrusKeys = ['estrus_enabled' => 'Record Estrus encounters'];
+        $durations = [
+            'active' => ['Active context (seconds)', AWWW_ESTRUS_ACTIVE_SECONDS],
+            'aftermath' => ['Aftermath context (seconds)', AWWW_ESTRUS_AFTERMATH_SECONDS],
+        ];
         $message = '';
         if ($method === 'POST') {
-            switch ($_POST['action'] ?? null) {
+            $action = $_POST['action'] ?? null;
+            switch ($action) {
                 case 'save':
-                    foreach ($keys as $key => $label) {
+                case 'save_estrus':
+                    $switches = $action === 'save' ? $keys : $estrusKeys;
+                    $values = [];
+                    foreach ($switches as $key => $label) {
                         if (array_key_exists($key, $_POST) && $_POST[$key] !== 'on') {
                             http_response_code(400);
                             echo 'The form contained an invalid setting.';
                             return;
                         }
+                        $values[$key] = [isset($_POST[$key]), $label];
+                    }
+                    if ($action === 'save_estrus') {
+                        foreach ($durations as $key => [$label]) {
+                            $seconds = awwwEstrusTimestamp($_POST[$key . '_seconds'] ?? null, 1);
+                            if ($seconds === null || $seconds > AWWW_ESTRUS_MAX_SECONDS) {
+                                http_response_code(400);
+                                echo 'Enter a whole number of seconds between 1 and 86400.';
+                                return;
+                            }
+                            $values['estrus_' . $key . '_seconds'] = [$seconds, $label];
+                        }
                     }
                     $db = $GLOBALS['db'];
                     $rows = [];
-                    foreach ($keys as $key => $label) {
+                    foreach ($values as $key => [$setting, $label]) {
                         $id = $db->escapeLiteral("awww_bridge_$key");
-                        $value = $db->escapeLiteral(chimSettingsStringifyValue(isset($_POST[$key])));
+                        $value = $db->escapeLiteral(chimSettingsStringifyValue($setting));
                         $description = $db->escapeLiteral($label);
                         $rows[] = "($id, $value, $description, CURRENT_TIMESTAMP)";
                     }
@@ -97,6 +120,14 @@ declare(strict_types=1);
                     }
                     $message = 'Current Awww! memory cleared.';
                     break;
+                case 'delete_estrus_memory':
+                    if ($GLOBALS['db']->execQuery("UPDATE public.core_npc_master
+                        SET plugin_extended_data = plugin_extended_data - 'awww_estrus'
+                        WHERE jsonb_exists(plugin_extended_data, 'awww_estrus')") === false) {
+                        throw new RuntimeException('estrus_memory_delete_failed');
+                    }
+                    $message = 'Current Estrus memory cleared.';
+                    break;
                 default:
                     http_response_code(400);
                     echo 'Unknown form action.';
@@ -105,20 +136,34 @@ declare(strict_types=1);
         }
 
         $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $fields = '';
-        foreach ($keys as $key => $label) {
-            $checked = chimGetGeneralSettingBool("awww_bridge_$key", true) ? ' checked' : '';
-            $fields .= '<p><label><input type="checkbox" name="' . $escape($key) . '" value="on"' . $checked . '> ' . $escape($label) . '</label></p>';
+        $checkboxes = static function (array $keys, bool $default) use ($escape): string {
+            $html = '';
+            foreach ($keys as $key => $label) {
+                $checked = chimGetGeneralSettingBool("awww_bridge_$key", $default) ? ' checked' : '';
+                $html .= '<p><label><input type="checkbox" name="' . $escape($key) . '" value="on"' .
+                    $checked . '> ' . $escape($label) . '</label></p>';
+            }
+            return $html;
+        };
+        $numberFields = '';
+        foreach ($durations as $key => [$label, $default]) {
+            $numberFields .= '<p><label>' . $escape($label) . ' <input type="number" min="1" max="' .
+                AWWW_ESTRUS_MAX_SECONDS . '" name="' . $escape($key) . '_seconds" value="' .
+                awwwEstrusDuration($key, $default) . '" required></label></p>';
         }
         echo '<!doctype html><html lang="en"><meta charset="utf-8"><title>Awww! settings</title><main>',
             '<h1>Awww! history and memory</h1>';
         if ($message !== '') {
             echo '<p role="status">', $escape($message), '</p>';
         }
-        echo '<form method="post"><input type="hidden" name="csrf" value="', $escape($csrf), '">',
-            $fields, '<button name="action" value="save">Save settings</button> ',
-            '<p>Restoring a CHIM snapshot can bring it back.</p>',
-            '<button name="action" value="delete_memory">Delete current Awww! memory</button></form></main></html>';
+        $form = '<form method="post"><input type="hidden" name="csrf" value="' . $escape($csrf) . '">';
+        echo '<p>Restoring a CHIM snapshot can bring it back.</p>',
+            $form, $checkboxes($keys, true), '<button name="action" value="save">Save Awww! settings</button> ',
+            '<button name="action" value="delete_memory">Delete current Awww! memory</button></form>',
+            $form, $checkboxes($estrusKeys, false), $numberFields,
+            '<button name="action" value="save_estrus">Save Estrus settings</button> ',
+            '<button name="action" value="delete_estrus_memory" formnovalidate>Delete current Estrus memory</button></form>',
+            '</main></html>';
     } catch (Throwable) {
         http_response_code(503);
         echo 'The settings request could not be completed.';

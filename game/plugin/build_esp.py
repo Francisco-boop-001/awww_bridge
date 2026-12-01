@@ -5,9 +5,10 @@ from pathlib import Path
 from struct import pack
 
 QUEST_FORM_ID = 0x01000800
+ESTRUS_SEND_FORM_ID = 0x01000801
 PLAYER_FORM_ID = 0x14
 FORM_VERSION = 44
-SCRIPT_NAME = b"AwwwCHIMBridge"
+ALIAS_SCRIPTS = (b"AwwwCHIMBridge", b"AwwwEstrusListener")
 
 
 def field(tag, data=b""):
@@ -18,21 +19,23 @@ def record(tag, data, *, flags=0, form_id=0):
     return pack("<4sIIIIHH", tag, len(data), flags, form_id, 0, FORM_VERSION, 0) + data
 
 
+def group(tag, child):
+    return pack("<4sI4sIHHHH", b"GRUP", 24 + len(child), tag, 0, 0, 0, 0, 0) + child
+
+
 def quest_script():
     return b"".join((
         pack("<HHH", 5, 2, 0),                # VMAD version, object format, quest scripts
         pack("<BHHH", 2, 0, 0, 1),           # Bind version, stages, filename length, aliases
         pack("<HhI", 0, 0, QUEST_FORM_ID),    # Object format 2, alias 0 of this quest
-        pack("<HHH", 5, 2, 1),               # Alias VMAD version, format, script count
-        pack("<H", len(SCRIPT_NAME)),
-        SCRIPT_NAME,
-        pack("<BH", 0, 0),                  # Local script, zero properties
+        pack("<HHH", 5, 2, len(ALIAS_SCRIPTS)),  # Alias VMAD version, format, script count
+        *(pack("<H", len(script)) + script + pack("<BH", 0, 0) for script in ALIAS_SCRIPTS),
     ))
 
 
 def plugin_bytes():
     header_fields = b"".join((
-        field(b"HEDR", pack("<fII", 1.70, 2, 0x801)),
+        field(b"HEDR", pack("<fII", 1.70, 4, 0x802)),
         field(b"CNAM", b"CHIM-Awww-dev\0"),
         field(b"MAST", b"Skyrim.esm\0"),
         field(b"DATA", bytes(8)),
@@ -53,8 +56,12 @@ def plugin_bytes():
     ))
 
     quest = record(b"QUST", quest_fields, form_id=QUEST_FORM_ID)
-    group = pack("<4sI4sIHHHH", b"GRUP", 24 + len(quest), b"QUST", 0, 0, 0, 0, 0)
-    return record(b"TES4", header_fields, flags=0x200) + group + quest
+    send_enabled = record(b"GLOB", b"".join((
+        field(b"EDID", b"AwwwEstrusSendEnabled\0"),
+        field(b"FNAM", b"f"),
+        field(b"FLTV", pack("<f", 0.0)),
+    )), form_id=ESTRUS_SEND_FORM_ID)
+    return record(b"TES4", header_fields, flags=0x200) + group(b"QUST", quest) + group(b"GLOB", send_enabled)
 
 
 def main():

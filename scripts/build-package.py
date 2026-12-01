@@ -15,7 +15,7 @@ PLUGIN_ID = "awww_bridge"
 SERVER_FILES = (
     "manifest.json", "preprocessing.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php",
 )
 
 
@@ -57,12 +57,22 @@ def read_pex_string(stream):
 
 
 def history_only_pex(path):
-    """Strip the compiler's source path, user and host after checking the native symbols."""
+    return sanitized_pex(path, "AwwwCHIMBridge", set(), "history-only bridge")
+
+
+def estrus_pex(path):
+    return sanitized_pex(path, "AwwwEstrusListener", {b"ext_passive_awww_estrus"}, "passive Estrus listener")
+
+
+def sanitized_pex(path, script_name, required, label):
+    """Verify Skyrim bytecode symbols and strip the compiler's source path, user and host."""
+    filename = script_name + ".pex"
+    script = (script_name + ".psc").encode("ascii")
+    if path.name != filename or not path.is_file():
+        raise ValueError(f"Expected the compiled Skyrim {filename}")
     data = path.read_bytes()
-    script = b"AwwwCHIMBridge.psc"
-    if (path.name != "AwwwCHIMBridge.pex" or len(data) < 16
-            or data[:4] != b"\xfa\x57\xc0\xde" or data[6:8] != b"\0\1"):
-        raise ValueError("Expected the compiled Skyrim AwwwCHIMBridge.pex")
+    if len(data) < 16 or data[:4] != b"\xfa\x57\xc0\xde" or data[6:8] != b"\0\1":
+        raise ValueError(f"Expected the compiled Skyrim {filename}")
     stream = BytesIO(data)
     stream.seek(16)
     source, _, _ = (read_pex_string(stream) for _ in range(3))
@@ -70,10 +80,11 @@ def history_only_pex(path):
         raise ValueError("Unexpected Skyrim PEX source")
     body_start = stream.tell()
     symbols = {read_pex_string(stream).lower() for _ in range(read_pex_size(stream))}
-    if not {b"awwwchimbridge", b"aiagentfunctions", b"logmessage"} <= symbols or any(
-        symbol.startswith(b"requestmessage") for symbol in symbols
+    required |= {script_name.lower().encode("ascii"), b"aiagentfunctions", b"logmessage"}
+    if not required <= symbols or any(
+        symbol.startswith(b"requestmessage") or symbol == b"logmessageforactor" for symbol in symbols
     ):
-        raise ValueError("Expected a history-only bridge with logMessage and no reply native")
+        raise ValueError(f"Expected a {label} with logMessage and no reply native")
     if not stream.read(1):
         raise ValueError("Truncated Skyrim PEX body")
     return data[:16] + len(script).to_bytes(2, "big") + script + bytes(4) + data[body_start:]
@@ -111,6 +122,7 @@ def package(args):
         "AwwwCHIMBridge.esp": (args.plugin_dir / "AwwwCHIMBridge.esp").read_bytes(),
         "Seq/AwwwCHIMBridge.seq": (args.plugin_dir / "Seq/AwwwCHIMBridge.seq").read_bytes(),
         "Scripts/AwwwCHIMBridge.pex": history_only_pex(args.pex),
+        "Scripts/AwwwEstrusListener.pex": estrus_pex(args.estrus_pex),
         "README.txt": args.readme.read_bytes(),
     }
     release = {
@@ -138,6 +150,7 @@ def main():
     parser.add_argument("--server-dir", type=Path, default=ROOT / "server")
     parser.add_argument("--plugin-dir", type=Path, default=ROOT / "artifacts/plugin")
     parser.add_argument("--pex", type=Path, required=True)
+    parser.add_argument("--estrus-pex", type=Path, required=True, metavar="AwwwEstrusListener.pex")
     parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     args = parser.parse_args()

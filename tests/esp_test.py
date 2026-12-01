@@ -38,21 +38,23 @@ class EspTest(unittest.TestCase):
         self.assertEqual([value for kind, value in header if kind == b"MAST"], [b"Skyrim.esm\0"])
         self.assertAlmostEqual(unpack_from("<f", dict(header)[b"HEDR"])[0], 1.70)
         self.assertEqual(dict(header)[b"CNAM"], b"CHIM-Awww-dev\0")
+        self.assertEqual(unpack("<fII", dict(header)[b"HEDR"])[1:], (4, 0x802))
 
         tag, size, label, group_type = unpack_from("<4sI4sI", esp, group_start)
         self.assertEqual((tag, label, group_type), (b"GRUP", b"QUST", 0))
-        self.assertEqual(group_start + size, len(esp))
+        glob_group = group_start + size
         quest_start = group_start + 24
         tag, size, _, form_id = unpack_from("<4sIII", esp, quest_start)
         self.assertEqual(tag, b"QUST")
         self.assertEqual(form_id, 0x01000800)
-        self.assertEqual(quest_start + 24 + size, len(esp))
+        self.assertEqual(quest_start + 24 + size, glob_group)
 
-        quest = list(fields(esp[quest_start + 24:]))
+        quest = list(fields(esp[quest_start + 24:glob_group]))
         self.assertEqual([value for kind, value in quest if kind == b"ALID"], [b"Player\0"])
         self.assertEqual([value for kind, value in quest if kind == b"ALFR"], [b"\x14\0\0\0"])
         quest = dict(quest)
         self.assertEqual(quest[b"EDID"], b"AwwwCHIMBridgeQuest\0")
+        self.assertEqual(unpack("<I", quest[b"ALST"]), (0,))
         quest_flags, priority = unpack_from("<HB", quest[b"DNAM"])
         self.assertEqual(quest_flags & 0x101, 0x101)
         self.assertEqual(priority, 50)
@@ -61,13 +63,61 @@ class EspTest(unittest.TestCase):
         self.assertEqual(unpack_from("<HHH", vmad), (5, 2, 0))
         self.assertEqual(unpack_from("<BHHH", vmad, 6), (2, 0, 0, 1))
         self.assertEqual(unpack_from("<HhI", vmad, 13), (0, 0, form_id))
-        self.assertEqual(unpack_from("<HHH", vmad, 21), (5, 2, 1))
+        self.assertEqual(unpack_from("<HHH", vmad, 21), (5, 2, 2))
         script_start = 27
-        script_size, = unpack_from("<H", vmad, script_start)
-        script_end = script_start + 2 + script_size
-        self.assertEqual(vmad[script_start + 2:script_end], b"AwwwCHIMBridge")
-        self.assertEqual(unpack("<BH", vmad[script_end:]), (0, 0))
+        for script in (b"AwwwCHIMBridge", b"AwwwEstrusListener"):
+            script_size, = unpack_from("<H", vmad, script_start)
+            script_end = script_start + 2 + script_size
+            self.assertEqual(vmad[script_start + 2:script_end], script)
+            self.assertEqual(unpack_from("<BH", vmad, script_end), (0, 0))
+            script_start = script_end + 3
+        self.assertEqual(script_start, len(vmad))
+
+        tag, size, label, group_type = unpack_from("<4sI4sI", esp, glob_group)
+        self.assertEqual((tag, label, group_type), (b"GRUP", b"GLOB", 0))
+        self.assertEqual(glob_group + size, len(esp))
+        glob_start = glob_group + 24
+        tag, size, flags, form_id = unpack_from("<4sIII", esp, glob_start)
+        self.assertEqual((tag, flags, form_id), (b"GLOB", 0, 0x01000801))
+        self.assertEqual(glob_start + 24 + size, len(esp))
+        self.assertEqual(dict(fields(esp[glob_start + 24:])), {
+            b"EDID": b"AwwwEstrusSendEnabled\0",
+            b"FNAM": b"f",
+            b"FLTV": bytes(4),
+        })
         self.assertEqual(seq, b"\x00\x08\x00\x01")
+
+    def test_ff_marker_probe_contains_only_a_hidden_faction(self):
+        (ROOT / "artifacts").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / "artifacts") as folder:
+            path = Path(folder) / "AwwwFFMarkerProbe.esp"
+            build = subprocess.run(
+                [sys.executable, str(ROOT / "tests/build_ff_marker_probe.py"), str(path)],
+                capture_output=True, text=True, cwd=ROOT,
+            )
+            self.assertEqual(build.returncode, 0, build.stderr)
+            esp = path.read_bytes()
+
+        tag, header_size, flags, form_id = unpack_from("<4sIII", esp)
+        self.assertEqual((tag, flags, form_id), (b"TES4", 0x200, 0))
+        group_start = 24 + header_size
+        header = dict(fields(esp[24:group_start]))
+        self.assertEqual(set(header), {b"HEDR", b"CNAM", b"MAST", b"DATA"})
+        self.assertEqual(header[b"MAST"], b"Skyrim.esm\0")
+        self.assertEqual(unpack("<fII", header[b"HEDR"])[1:], (2, 0x801))
+        tag, group_size, label, group_type = unpack_from("<4sI4sI", esp, group_start)
+        self.assertEqual((tag, label, group_type), (b"GRUP", b"FACT", 0))
+        self.assertEqual(group_start + group_size, len(esp))
+        faction_start = group_start + 24
+        tag, size, flags, form_id = unpack_from("<4sIII", esp, faction_start)
+        self.assertEqual((tag, flags, form_id), (b"FACT", 0, 0x01000800))
+        self.assertEqual(faction_start + 24 + size, len(esp))
+        self.assertEqual(list(fields(esp[faction_start + 24:])), [
+            (b"EDID", b"AwwwFFMarkerProbeFaction\0"),
+            (b"DATA", b"\x01\0\0\0"),
+            (b"CRVA", bytes(20)),
+            (b"VENV", bytes(12)),
+        ])
 
     def generate(self, output):
         build = subprocess.run(

@@ -10,11 +10,11 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-alpha.1"
+VERSION = "0.1.0-dev.8"
 SERVER_FILES = {
     "manifest.json", "preprocessing.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php",
 }
 
 
@@ -24,6 +24,7 @@ def pex_string(value):
 
 PEX_HEADER = b"\xfa\x57\xc0\xde\x03\x02\x00\x01" + bytes(8)
 PEX_SYMBOLS = (b"AwwwCHIMBridge", b"AIAgentFunctions", b"logMessage")
+ESTRUS_SYMBOLS = (b"AwwwEstrusListener", b"AIAgentFunctions", b"logMessage", b"ext_passive_awww_estrus")
 PEX_TAIL = b"\0\0\0\0\0"
 
 
@@ -50,6 +51,14 @@ class PackageTest(unittest.TestCase):
             (root / "AwwwCHIMBridge.pex").write_bytes(PEX_HEADER + b"".join(map(pex_string, (b"C:\\Private\\AwwwCHIMBridge.psc", b"private-user", b"private-host"))) + pex_table(PEX_SYMBOLS))
             (root / "README.md").write_text("Awww! bridge fixture", encoding="utf-8")
 
+            estrus = root / "AwwwEstrusListener.pex"
+            self.build(root, root / "missing", "AwwwEstrusListener.pex", omit_listener=True)
+            self.build(root, root / "wrong-name", "AwwwEstrusListener.pex", listener="AwwwCHIMBridge.pex")
+            header = PEX_HEADER + pex_string(b"K:\\Private\\AwwwEstrusListener.psc") + bytes(4)
+            estrus.write_bytes(header + pex_table((*ESTRUS_SYMBOLS, b"requestMessageForActor")))
+            self.build(root, root / "estrus-reply", "passive Estrus")
+            estrus.write_bytes(header + pex_table(ESTRUS_SYMBOLS))
+
             first = self.build(root, root / "one")
             second = self.build(root, root / "two")
             pex_path = root / "AwwwCHIMBridge.pex"
@@ -66,11 +75,13 @@ class PackageTest(unittest.TestCase):
             inner_path = f"CHIM/server-plugins/awww_bridge/{VERSION}.dwpkg"
             self.assertCountEqual(mod.namelist(), {
                 "AwwwCHIMBridge.esp", "Seq/AwwwCHIMBridge.seq", "Scripts/AwwwCHIMBridge.pex",
-                inner_path, "README.txt",
+                "Scripts/AwwwEstrusListener.pex", inner_path, "README.txt",
             })
             self.assertEqual(mod.read(inner_path), package)
             self.assertEqual(mod.read("Scripts/AwwwCHIMBridge.pex"),
                              PEX_HEADER + pex_string(b"AwwwCHIMBridge.psc") + bytes(4) + pex_table(PEX_SYMBOLS))
+            self.assertEqual(mod.read("Scripts/AwwwEstrusListener.pex"),
+                             PEX_HEADER + pex_string(b"AwwwEstrusListener.psc") + bytes(4) + pex_table(ESTRUS_SYMBOLS))
             self.assertEqual(mod.testzip(), None)
 
         with ZipFile(BytesIO(companion)) as game_only, ZipFile(BytesIO(archive)) as combined:
@@ -100,13 +111,14 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(digest, sha256(plugin.read(path)).hexdigest())
             self.assertEqual(plugin.testzip(), None)
 
-    def build(self, root, output, error=None):
+    def build(self, root, output, error=None, *, omit_listener=False, listener="AwwwEstrusListener.pex"):
         result = subprocess.run(
             [
                 sys.executable, str(ROOT / "scripts/build-package.py"),
                 "--server-dir", str(root / "server"), "--plugin-dir", str(root),
                 "--pex", str(root / "AwwwCHIMBridge.pex"), "--readme", str(root / "README.md"),
                 "--out", str(output),
+                *([] if omit_listener else ["--estrus-pex", str(root / listener)]),
             ], capture_output=True, text=True, cwd=ROOT,
         )
         if error is not None:

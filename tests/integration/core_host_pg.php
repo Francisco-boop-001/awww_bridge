@@ -55,4 +55,26 @@ $future = new AwwwCoreHost(['inputtext', '90124', '599']);
 check($future->promptContext('Lydia') === null, 'memory from a future save is hidden');
 $stale = new AwwwCoreHost(['inputtext', '90124', '70000601']);
 check(($stale->promptContext('Lydia')['recentEnough'] ?? false) === false, 'memory older than seven game days is hidden');
+require_once __DIR__ . '/../../server/lib/intake.php';
+pg_query($pg, "INSERT INTO public.core_npc_master (id, npc_name, refid, md5)
+    VALUES (9, 'Sigrid', '00013483', md5('Sigrid')), (10, 'Claire', 'FF000A38', md5('Claire'))");
+
+$summary = 'v=1;end=left;mood=bashful;rel=fixture;gentle=10;rough=0;kisses=0;french=0;pecks=0;pokes=0;pinches=0;boops=0;flicks=0;chin=0;lap=0;asleep=0';
+$sigrid = ['awww_scene', '90130', '610', json_encode([
+    'v' => 1, 'formid' => 0x00013483, 'seconds' => 9, 'name' => 'Sigrid', 'raw' => $summary,
+], JSON_THROW_ON_ERROR)];
+$claire = ['awww_scene', '90131', '611', json_encode([
+    'v' => 1, 'formid' => 0xFF000A38 - 0x100000000, 'seconds' => 23, 'name' => 'Claire', 'raw' => $summary,
+], JSON_THROW_ON_ERROR)];
+
+check(awwwHandle($sigrid, new AwwwCoreHost($sigrid))['code'] === 'accepted_history',
+    'Sigrid: exact vanilla name and full reference ID accepted');
+check(($host->readMemory(9)['scenes'] ?? null) === 1, 'Sigrid: one scene counted in memory');
+check(awwwHandle($claire, new AwwwCoreHost($claire))['code'] === 'unknown_actor',
+    'Claire: an exact FF pair cannot establish identity across recycled references');
+check($host->readMemory(10) === null, 'Claire: rejected FF pair leaves memory untouched');
+$sceneRows = pg_fetch_all(pg_query($pg, 'SELECT type, people, gamets FROM eventlog WHERE gamets IN (610, 611) ORDER BY rowid'));
+check($sceneRows === [['type' => 'infoaction', 'people' => '|Sigrid|Dova|', 'gamets' => '610']],
+    'only Sigrid gets one narrated row scoped to her and the player');
+
 finishFixture();

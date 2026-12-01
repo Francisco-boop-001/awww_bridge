@@ -6,7 +6,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$source = Join-Path $project 'game\Source\Scripts\AwwwCHIMBridge.psc'
+$sourceRoot = Join-Path $project 'game\Source\Scripts'
+$scripts = 'AwwwCHIMBridge', 'AwwwEstrusListener'
 $stubRoot = Join-Path $project 'game\compile-imports'
 
 if (!(Test-Path -LiteralPath $Compiler -PathType Leaf)) {
@@ -14,7 +15,9 @@ if (!(Test-Path -LiteralPath $Compiler -PathType Leaf)) {
 }
 $Compiler = (Resolve-Path -LiteralPath $Compiler).ProviderPath
 $flags = Join-Path (Split-Path $Compiler -Parent) 'TESV_Papyrus_Flags.flg'
-foreach ($file in $source, $flags, (Join-Path $stubRoot 'AIAgentFunctions.psc')) {
+$sources = $scripts | ForEach-Object { Join-Path $sourceRoot "$_.psc" }
+$stubs = 'AIAgentFunctions', 'OActor', 'OThread', 'OJSON' | ForEach-Object { Join-Path $stubRoot "$_.psc" }
+foreach ($file in ($sources + $stubs + $flags)) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Required compiler input missing: $file"
     }
@@ -44,9 +47,9 @@ $output = Join-Path $run 'Data\Scripts'
 New-Item -ItemType Directory -Path $output | Out-Null
 
 $arguments = @('--game=skyrim', '--skyrim-allow-unknown-events-on-non-native-class=1', "--flags=$flags", "--output=$output", '--ignorecwd', '--async-write=0', '--anonymize')
-Push-Location -LiteralPath (Split-Path $source -Parent)
+Push-Location -LiteralPath $sourceRoot
 try {
-    & $Compiler @arguments @importArgs 'AwwwCHIMBridge.psc'
+    & $Compiler @arguments @importArgs @sources
     if ($LASTEXITCODE -ne 0) {
         throw "Caprica exited with code $LASTEXITCODE"
     }
@@ -54,9 +57,11 @@ try {
     Pop-Location
 }
 
-$pex = Join-Path $output 'AwwwCHIMBridge.pex'
-$bytes = [IO.File]::ReadAllBytes($pex)
-if ($bytes.Length -lt 4 -or [BitConverter]::ToString($bytes, 0, 4) -cne 'FA-57-C0-DE') {
-    throw "Unexpected Skyrim PEX header: $pex"
+foreach ($script in $scripts) {
+    $pex = Join-Path $output "$script.pex"
+    $bytes = [IO.File]::ReadAllBytes($pex)
+    if ($bytes.Length -lt 4 -or [BitConverter]::ToString($bytes, 0, 4) -cne 'FA-57-C0-DE') {
+        throw "Unexpected Skyrim PEX header: $pex"
+    }
+    $pex
 }
-$pex

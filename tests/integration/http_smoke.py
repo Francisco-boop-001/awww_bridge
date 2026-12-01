@@ -66,7 +66,8 @@ try:
         raise SystemExit("Real HTTP did not store exactly one narrated event and one matching memory")
     with urllib.request.urlopen(f"{base}/ext/awww_bridge/index.php", timeout=30) as response:
         html = response.read()
-        if response.status != 200 or html.count(b'type="checkbox"') != 2 or b'name="csrf"' not in html:
+        controls = (b'name="enabled"', b'name="mention_kisses"', b'name="estrus_enabled"', b'name="csrf"')
+        if response.status != 200 or not all(control in html for control in controls):
             raise SystemExit("Real settings GET did not bootstrap and render the form")
 finally:
     sql("""

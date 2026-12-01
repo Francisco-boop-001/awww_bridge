@@ -1,0 +1,413 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/payload.php';
+
+const AWWW_ESTRUS_EVENT = 'ext_passive_awww_estrus';
+const AWWW_ESTRUS_ACTIVE_SECONDS = 300;
+const AWWW_ESTRUS_AFTERMATH_SECONDS = 1800;
+const AWWW_ESTRUS_MAX_SECONDS = 86400;
+const AWWW_ESTRUS_LONG_SETS = ['tentacle01', 'tentacle02', 'machine01', 'etc02'];
+const AWWW_ESTRUS_SHORT_SETS = ['machine02', 'etc01', 'etc07', 'etc08', 'etc09'];
+
+function awwwEstrusScene(string $scene): ?array
+{
+    if (preg_match('/\Aestrus_(tentacle0[12]|machine0[12]|etc0[12789])_([se])([1-9])([1-6]?)\z/', strtolower($scene), $m) !== 1) {
+        return null;
+    }
+    [, $set, $kind, $stage, $variation] = $m;
+    $long = in_array($set, AWWW_ESTRUS_LONG_SETS, true);
+    $loopEnd = $long ? 8 : 6;
+    $stageNumber = (int) $stage;
+    if ($kind === 'e') {
+        if (in_array($set, ['etc07', 'etc08', 'etc09'], true) ||
+            !in_array($stageNumber, [1, 4, 6, $loopEnd], true) || !in_array($variation, ['', '1'], true)) {
+            return null;
+        }
+    } elseif (($stageNumber > $loopEnd && $stageNumber !== 9) ||
+        ($variation !== '' && !in_array($stageNumber, [4, 6, $loopEnd], true))) {
+        return null;
+    }
+    return [$set, $kind === 'e' ? ($kind . $stage . $variation) : ($kind . $stage)];
+}
+
+function awwwEstrusName(mixed $name): bool
+{
+    return is_string($name) && trim($name) === $name && $name !== 'The Narrator' &&
+        preg_match('/\A[^|"\\\\\x00-\x1f\x7f]{1,80}\z/u', $name) === 1 && strlen($name) <= 80;
+}
+
+function awwwEstrusTimestamp(mixed $raw, int $min): ?int
+{
+    if (!is_string($raw) || strlen($raw) > 19 || !ctype_digit($raw)) {
+        return null;
+    }
+    $number = (int) $raw;
+    $canonical = ltrim($raw, '0');
+    return $number >= $min && (string) $number === ($canonical === '' ? '0' : $canonical) ? $number : null;
+}
+
+function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
+{
+    $payload = $request[3] ?? null;
+    $ts = awwwEstrusTimestamp($request[1] ?? null, 1);
+    $gamets = awwwEstrusTimestamp($request[2] ?? null, 5);
+    if (($request[0] ?? null) !== AWWW_ESTRUS_EVENT || $ts === null || $gamets === null ||
+        !is_string($payload) || strlen($payload) > 768) {
+        return null;
+    }
+    $event = json_decode($payload, true, 4);
+    $kind = $event['kind'] ?? null;
+    $id = $event['encounter_id'] ?? null;
+    $seq = $event['seq'] ?? null;
+    $formid = $event['formid'] ?? null;
+    if (($event['v'] ?? null) !== 1 || !in_array($kind, ['start', 'sample', 'end'], true) ||
+        !is_string($id) || preg_match('/\A([1-9][0-9]{0,9})-([1-9][0-9]{0,9})\z/', $id, $parts) !== 1 ||
+        (int) $parts[1] > 2147483647 || (int) $parts[2] > 2147483647 ||
+        !is_int($seq) || $seq < 1 || $seq > 2147483647 || !awwwEstrusName($event['name'] ?? null) ||
+        !is_int($formid) || $formid === 0 || $formid < -2147483648 || $formid > 2147483647) {
+        return null;
+    }
+    $allowedFacts = match ($kind) {
+        'start' => ['set'],
+        'sample' => ['scene', 'count'],
+        'end' => ['scene', 'count', 'escape_started'],
+    };
+    if (array_diff(array_keys($event), ['v', 'kind', 'encounter_id', 'seq', 'name', 'formid', ...$allowedFacts]) !== [] ||
+        (array_key_exists('count', $event) && (!is_int($event['count']) || $event['count'] < 0 || $event['count'] > 2147483647)) ||
+        (array_key_exists('set', $event) && !in_array($event['set'], [...AWWW_ESTRUS_LONG_SETS, ...AWWW_ESTRUS_SHORT_SETS], true)) ||
+        (array_key_exists('scene', $event) && (!is_string($event['scene']) || strlen($event['scene']) > 48)) ||
+        (array_key_exists('escape_started', $event) && !is_bool($event['escape_started']))) {
+        return null;
+    }
+    $event['nonce'] = $parts[1];
+    $event['counter'] = (int) $parts[2];
+    $event['ts'] = $ts;
+    $event['gamets'] = $gamets;
+    return $event;
+}
+
+function awwwEstrusScope(#[SensitiveParameter] array $row, #[SensitiveParameter] mixed $header, mixed $lease): ?array
+{
+    if (!is_resource($lease) || ($row['mode'] ?? null) !== 'true' ||
+        !is_string($header) || $header === '' || in_array($header, ['legacy', 'blocked'], true)) {
+        return null;
+    }
+    $session = json_decode((string) ($row['session'] ?? ''), true, 4);
+    $character = $session['character_id'] ?? null;
+    $token = $session['token'] ?? null;
+    if (($session['status'] ?? null) !== 'ready' || !is_int($session['profile_id'] ?? null) ||
+        $session['profile_id'] < 1 || !is_string($character) || $character === '' ||
+        $character !== ($row['character'] ?? null) || !is_string($token) || !hash_equals($token, $header)) {
+        return null;
+    }
+    return ['character' => $character, 'load' => hash('sha256', $token)];
+}
+
+function awwwEstrusRef(mixed $refid): ?string
+{
+    if (!is_string($refid) || preg_match('/\A(?:0x)?([a-f0-9]{8})\z/i', $refid, $match) !== 1) {
+        return null;
+    }
+    $normalized = strtoupper($match[1]);
+    return awwwFormIdMatches((int) hexdec($normalized), $refid) ? $normalized : null;
+}
+
+function awwwEstrusAdvance(
+    #[SensitiveParameter] array $previous,
+    array $scope,
+    #[SensitiveParameter] array $event,
+    int $now
+): ?array {
+    $actorRef = awwwEstrusRef(sprintf('%08X', $event['formid'] & 0xffffffff));
+    if ($actorRef === null) {
+        return null;
+    }
+    $sameActor = ($previous['v'] ?? null) === 2 && ($previous['actor_ref'] ?? null) === $actorRef &&
+        ($previous['character'] ?? null) === $scope['character'];
+    $active = $sameActor ? ($previous['active'] ?? null) : null;
+    $completed = $sameActor ? ($previous['completed'] ?? null) : null;
+    $cursor = $sameActor ? ($previous['cursor'] ?? null) : null;
+    $kind = $event['kind'];
+
+    if ($kind === 'start') {
+        // A paired load rotates the server token. For that token one nonce and a high-water counter
+        // cover all starts, including a replay older than the last completed encounter.
+        if ($event['seq'] !== 1 || (($cursor['load'] ?? null) === $scope['load'] &&
+            (($cursor['nonce'] ?? null) !== $event['nonce'] || ($cursor['counter'] ?? 0) >= $event['counter']))) {
+            return null;
+        }
+        $cursor = ['load' => $scope['load'], 'nonce' => $event['nonce'], 'counter' => $event['counter']];
+        $active = ['id' => $event['encounter_id'], 'load' => $scope['load'], 'set' => $event['set'] ?? null];
+    } elseif (($active['load'] ?? null) !== $scope['load'] || ($active['id'] ?? null) !== $event['encounter_id'] ||
+        $event['seq'] <= ($active['seq'] ?? 0) || $event['gamets'] < ($active['gamets'] ?? 0)) {
+        return null;
+    } else {
+        $scene = isset($event['scene']) ? awwwEstrusScene($event['scene']) : null;
+        if ($scene !== null && $scene[0] !== $active['set']) {
+            return null;
+        }
+        if ($scene !== null) {
+            $active['stage'] = $scene[1];
+        }
+        if (isset($event['count']) && isset($active['set'])) {
+            $active['count'] = max($active['count'] ?? 0, $event['count']);
+        }
+    }
+
+    $active['seq'] = $event['seq'];
+    $active['gamets'] = $event['gamets'];
+    $active['at'] = $now;
+    if ($kind === 'end') {
+        $completed = $active;
+        $completed['escape_started'] = $event['escape_started'] ?? null;
+        $completed['history_claimed'] = true;
+        $active = null;
+    }
+    return ['v' => 2, 'actor_ref' => $actorRef, 'character' => $scope['character'],
+        'active' => $active, 'completed' => $completed, 'cursor' => $cursor];
+}
+
+function awwwEstrusEncounterPrompt(array $state, bool $active): string
+{
+    // This in-world account is prompt text. The stored set and stage record the observed game state.
+    $opening = match ($state['set'] ?? null) {
+        'tentacle01', 'tentacle02' => "Dark conjured tentacles — the kind whispered of in Sanguine's curses or Apocrypha's horrors — erupted around you and caught you. ",
+        'machine01', 'machine02' => 'A strange Dwemer mechanical contraption snapped into place around you, locking you into its restraints with animated metal arms and rods. ',
+        'etc01', 'etc02' => 'A slick, monstrous subterranean creature lunged out and pinned you down. ',
+        'etc07' => 'A slick, monstrous creature ambushed you on a bedroll and pinned you down. ',
+        'etc08' => 'A slick, monstrous creature ambushed you on a bed and pinned you down. ',
+        'etc09' => 'A living, viscous ooze surged over you, clinging to your body and holding you fast. ',
+        default => '',
+    };
+    $status = $active ? 'The encounter is still happening.' : 'The encounter has ended.';
+    return $opening . $status . awwwEstrusFacts($state, true, $active);
+}
+
+function awwwEstrusPhase(mixed $set, mixed $stage, bool $forPrompt, bool $active = false): ?string
+{
+    if (!is_string($set) || !is_string($stage) || awwwEstrusScene("estrus_{$set}_{$stage}") !== [$set, $stage]) {
+        return null;
+    }
+
+    // Estrus 0.2.5 scene names and OStim action definitions establish these phases.
+    $climax = in_array($set, AWWW_ESTRUS_LONG_SETS, true) ? 's8' : 's6';
+    return match ($stage) {
+        's1' => $forPrompt
+            ? ($active ? 'It just caught you before you could get away.' : 'It caught you before you could get away.')
+            : 'It caught them before they could get away.',
+        's2' => $forPrompt
+            ? ($active ? 'You are bound tightly and immobilized.' : 'You were bound tightly and immobilized.')
+            : 'They were bound tightly and immobilized.',
+        's3' => $forPrompt
+            ? 'It stripped your clothes off, leaving you naked and exposed.'
+            : 'It stripped their clothes off, leaving them naked.',
+        's9' => $forPrompt
+            ? 'It finally let up, leaving you collapsed, flushed, and exhausted afterward.'
+            : 'It left them collapsed and exhausted afterward.',
+        $climax => $forPrompt
+            ? ($active
+                ? 'The forced penetration has turned frantic and overwhelming, driving you toward climax.'
+                : 'The forced penetration turned frantic and overwhelming, driving you toward climax.')
+            : 'The forced vaginal penetration reached a frantic, overwhelming climax phase.',
+        's4', 's6' => $forPrompt
+            ? ($active
+                ? 'While bound and naked, it is forcing relentless vaginal penetration on you.'
+                : 'While bound and naked, it forced relentless vaginal penetration on you.')
+            : 'While bound and naked, it forced relentless vaginal penetration on them.',
+        's5', 's7' => $forPrompt
+            ? ($active ? 'It is forcing its way deeper and more aggressively.' : 'It forced its way deeper and more aggressively.')
+            : 'It forced its way deeper and more aggressively.',
+        'e1', 'e4', 'e6', 'e8' => $forPrompt
+            ? ($active ? 'You are struggling desperately to tear free.' : 'You struggled desperately to tear free.')
+            : 'They struggled desperately to tear free.',
+        'e11', 'e41', 'e61', 'e81' => $forPrompt
+            ? 'You managed to tear free from its grip.'
+            : 'They managed to tear free from its grip.',
+        default => null,
+    };
+}
+
+function awwwEstrusFacts(array $state, bool $forPrompt = false, bool $active = false): string
+{
+    $facts = [];
+    $stage = $state['stage'] ?? null;
+    $phase = awwwEstrusPhase($state['set'] ?? null, $stage, $forPrompt, $active);
+    if ($phase !== null) {
+        $facts[] = $phase;
+    }
+    $count = $state['count'] ?? null;
+    if (is_int($count) && $count >= 0) {
+        if ($forPrompt) {
+            $facts[] = match (true) {
+                $count === 0 => $active ? 'You are fighting not to climax.' : 'You did not climax.',
+                $count === 1 => 'It forced you to climax.',
+                default => 'It forced you to climax repeatedly (at least ' . $count . ' times).',
+            };
+        } else {
+            $facts[] = match (true) {
+                $count === 0 => 'They did not climax.',
+                $count === 1 => 'It forced them to climax.',
+                default => 'It forced them to climax at least ' . $count . ' times.',
+            };
+        }
+    }
+    if (($state['escape_started'] ?? null) === true && !in_array($stage, ['e11', 'e41', 'e61', 'e81'], true)) {
+        $facts[] = $forPrompt
+            ? 'You tried to break free, though how the encounter ended is uncertain.'
+            : 'They tried to break free, though the outcome was uncertain.';
+    }
+    return $facts === [] ? '' : ' ' . implode(' ', $facts);
+}
+
+function awwwEstrusPrompt(
+    #[SensitiveParameter] array $state,
+    array $scope,
+    int $now,
+    int $activeSeconds,
+    int $aftermathSeconds,
+    string $npcRef
+): string {
+    $actorRef = awwwEstrusRef($npcRef);
+    if ($actorRef === null || ($state['v'] ?? null) !== 2 || ($state['actor_ref'] ?? null) !== $actorRef ||
+        ($state['character'] ?? null) !== $scope['character']) {
+        return '';
+    }
+    $parts = [];
+    $active = $state['active'] ?? null;
+    $completed = $state['completed'] ?? null;
+    if (($active['load'] ?? null) === $scope['load'] && awwwEstrusFresh($active, $now, $activeSeconds)) {
+        $parts[] = awwwEstrusEncounterPrompt($active, true);
+    } elseif (awwwEstrusFresh($completed, $now, $aftermathSeconds)) {
+        $parts[] = awwwEstrusEncounterPrompt($completed, false);
+    }
+    if ($parts !== []) {
+        $parts[] = 'You do not know who conjured or triggered this unless you witnessed it yourself. React in character to what is physically happening to you.';
+    }
+    return implode("\n", $parts);
+}
+
+function awwwEstrusFresh(mixed $state, int $now, int $seconds): bool
+{
+    $stamp = $state['at'] ?? null;
+    return is_int($stamp) && $stamp <= $now && $now - $stamp < $seconds;
+}
+
+function awwwEstrusCurrentScope(object $db): ?array
+{
+    $lease = $GLOBALS['ptr_runtime_lease'] ?? null;
+    $header = $_SERVER['HTTP_X_CHIM_PLAYTHROUGH'] ?? null;
+    if (!is_resource($lease) || !is_string($header) || $header === '') {
+        return null;
+    }
+    $row = $db->fetchOne(<<<'SQL'
+        SELECT
+            (SELECT value FROM chim_meta.settings WHERE key = 'PLAYTHROUGH_AUTO_SWITCH') AS mode,
+            (SELECT value FROM chim_meta.settings WHERE key = 'PLAYTHROUGH_SESSION') AS session,
+            (SELECT value FROM public.core_player WHERE id = 'playthrough_id') AS character
+        SQL);
+    return awwwEstrusScope($row, $header, $lease);
+}
+
+function awwwEstrusNpc(object $db, #[SensitiveParameter] string $name): array
+{
+    return $db->fetchOne(<<<'SQL'
+        WITH named AS (
+            SELECT id, npc_name, refid, profile_id, plugin_extended_data
+            FROM public.core_npc_master
+            WHERE npc_name = $1
+            LIMIT 2
+        )
+        SELECT npc.id, npc.npc_name, npc.refid, (npc.plugin_extended_data -> 'awww_estrus')::text AS state
+        FROM named npc
+        JOIN public.core_profiles profile ON profile.id = npc.profile_id
+        WHERE (SELECT count(*) FROM named) = 1
+        SQL, [$name]);
+}
+
+function awwwEstrusDecodeState(?string $state): array
+{
+    $decoded = $state === null ? null : json_decode($state, true, 8);
+    return is_array($decoded) && ($decoded['v'] ?? null) === 2 ? $decoded : [];
+}
+
+function awwwEstrusCommit(
+    object $db,
+    #[SensitiveParameter] array $npc,
+    #[SensitiveParameter] array $next
+): ?string {
+    $row = $db->fetchOne(<<<'SQL'
+        WITH changed AS (
+            UPDATE public.core_npc_master
+            SET plugin_extended_data = jsonb_set(COALESCE(plugin_extended_data, '{}'::jsonb), '{awww_estrus}', $1::jsonb)
+            WHERE id = $2 AND npc_name = $3 AND refid = $4
+                AND (plugin_extended_data -> 'awww_estrus') IS NOT DISTINCT FROM $5::jsonb
+            RETURNING id
+        )
+        SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'applied' ELSE 'conflict' END AS outcome
+        SQL, [json_encode($next, JSON_THROW_ON_ERROR), $npc['id'], $npc['npc_name'], $npc['refid'], $npc['state']]);
+    return $row['outcome'] ?? null;
+}
+
+function awwwEstrusHistory(string $name, array $state): string
+{
+    $kind = match ($state['set'] ?? null) {
+        'tentacle01', 'tentacle02' => ' with conjured tentacles',
+        'machine01', 'machine02' => ' with a Dwemer contraption',
+        'etc01', 'etc02' => ' with a monstrous creature',
+        'etc07' => ' with a monstrous creature on a bedroll',
+        'etc08' => ' with a monstrous creature on a bed',
+        'etc09' => ' with a living ooze',
+        default => '',
+    };
+    return $name . "'s encounter" . $kind . ' ended.' . awwwEstrusFacts($state, false, false);
+}
+
+function awwwEstrusHandle(
+    object $db,
+    array $scope,
+    #[SensitiveParameter] array $event,
+    int $now,
+    Closure $writeHistory
+): void {
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        $npc = awwwEstrusNpc($db, $event['name']);
+        if (($npc['npc_name'] ?? null) !== $event['name'] || !awwwFormIdMatches($event['formid'], $npc['refid'] ?? null)) {
+            return;
+        }
+        $next = awwwEstrusAdvance(awwwEstrusDecodeState($npc['state']), $scope, $event, $now);
+        if ($next === null) {
+            return;
+        }
+        $outcome = awwwEstrusCommit($db, $npc, $next);
+        if ($outcome === 'conflict') {
+            continue;
+        }
+        if ($outcome !== 'applied') {
+            error_log('awww_bridge estrus_write_unconfirmed');
+        } elseif ($event['kind'] === 'end') {
+            $name = $npc['npc_name'];
+            $sentence = awwwEstrusHistory($name, $next['completed']);
+            try {
+                if ($writeHistory(['infoaction', $event['ts'], $event['gamets'], $sentence], "|$name|", true) > 0) {
+                    return;
+                }
+            } catch (Throwable) {
+                // The committed claim prevents duplicate history attempts after an uncertain outcome.
+            }
+            error_log('awww_bridge estrus_history_unconfirmed');
+        }
+        return;
+    }
+}
+
+function awwwEstrusEnabled(): bool
+{
+    return chimGetGeneralSettingBool('awww_bridge_estrus_enabled', false);
+}
+
+function awwwEstrusDuration(string $name, int $default): int
+{
+    $seconds = chimGetGeneralSettingInt('awww_bridge_estrus_' . $name . '_seconds', $default);
+    return $seconds >= 1 && $seconds <= AWWW_ESTRUS_MAX_SECONDS ? $seconds : $default;
+}

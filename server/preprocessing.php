@@ -3,6 +3,24 @@ declare(strict_types=1);
 
 global $gameRequest;
 $type = $gameRequest[0] ?? null;
+if ($type === 'ext_passive_awww_estrus') {
+    try {
+        require_once __DIR__ . '/lib/estrus.php';
+        if (awwwEstrusEnabled()) {
+            $event = awwwEstrusParse($gameRequest);
+            $db = $GLOBALS['db'];
+            if ($event !== null && ($scope = awwwEstrusCurrentScope($db)) !== null) {
+                awwwEstrusHandle($db, $scope, $event, time(), logEvent(...));
+            }
+        }
+    } catch (Throwable) {
+        error_log('awww_bridge estrus_intake_error');
+    }
+    if (function_exists('terminate')) {
+        terminate();
+    }
+    exit;
+}
 if (!is_string($type) || strtolower(trim($type)) !== 'awww_scene') {
     return;
 }

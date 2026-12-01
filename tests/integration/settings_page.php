@@ -35,7 +35,8 @@ check($spoofed === 403, 'loopback with a nonlocal Host denied');
 check($forwarded === 403, 'forwarded client is denied on the loopback route');
 
 [$status, $html] = pageRequest($page);
-check($status === 200 && substr_count($html, 'type="checkbox"') === 2, 'GET offers the two history-only settings');
+check($status === 200 && str_contains($html, 'name="estrus_enabled"') &&
+    str_contains($html, 'name="enabled"') && str_contains($html, 'name="mention_kisses"'), 'GET offers separate Awww and Estrus switches');
 check(str_contains($html, 'Delete current Awww! memory') && str_contains($html, 'Restoring a CHIM snapshot can bring it back.'),
     'page explains the scope of deletion and snapshot restores');
 check(preg_match('/<input type="hidden" name="csrf" value="([a-f0-9]{64})"/', $html, $token) === 1, 'GET includes a session CSRF token');
@@ -68,6 +69,24 @@ check($deleted === 200 && $npc->getPluginData(7, 'awww_bridge') === null &&
     $npc->getPluginData(8, 'awww_bridge') === null, 'memory deletion clears both NPCs');
 check($npc->getPluginData(7, 'awww_fixture_other') === ['keep' => 5], 'memory deletion preserves other namespaces');
 check(!str_contains($result, 'Private Fixture'), 'settings response never lists NPC names');
+
+$estrusForm = ['action' => 'save_estrus', 'csrf' => $token[1], 'estrus_enabled' => 'on',
+    'active_seconds' => '90', 'aftermath_seconds' => '600'];
+[$estrusSaved] = pageRequest($page, 'POST', $estrusForm);
+check($estrusSaved === 200 && chimGetGeneralSettingBool('awww_bridge_estrus_enabled', false) &&
+    !chimGetGeneralSettingBool('awww_bridge_enabled', true), 'Estrus enable leaves the existing Awww toggle unchanged');
+check(chimGetGeneralSettingInt('awww_bridge_estrus_active_seconds') === 90 &&
+    chimGetGeneralSettingInt('awww_bridge_estrus_aftermath_seconds') === 600, 'save independent window lengths');
+foreach (['0', 'abc', '86401'] as $invalidSeconds) {
+    [$invalidEstrus] = pageRequest($page, 'POST', array_replace($estrusForm, ['active_seconds' => $invalidSeconds]));
+    check($invalidEstrus === 400 && chimGetGeneralSettingInt('awww_bridge_estrus_active_seconds') === 90,
+        'invalid duration leaves stored window untouched');
+}
+$npc->setPluginData(7, 'awww_bridge', ['scenes' => 3]);
+$npc->setPluginData(7, 'awww_estrus', ['completed' => true]);
+[$deletedEstrus] = pageRequest($page, 'POST', ['action' => 'delete_estrus_memory', 'csrf' => $token[1]]);
+check($deletedEstrus === 200 && $npc->getPluginData(7, 'awww_estrus') === null &&
+    $npc->getPluginData(7, 'awww_bridge') === ['scenes' => 3], 'Estrus clear preserves Awww memory');
 if (session_status() === PHP_SESSION_ACTIVE) {
     session_destroy();
 }

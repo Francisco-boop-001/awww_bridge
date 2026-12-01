@@ -61,3 +61,50 @@ $keys = @([regex]::Matches($builder, '\\"(v|formid|seconds|name|raw)\\"\s*:') |
 Assert-Bridge (($keys -join ',') -ceq 'v,formid,seconds,name,raw') 'Payload keys must have their version 1 order'
 
 'PASS: Papyrus bridge source contract'
+
+$estrusPath = Join-Path $project 'game\Source\Scripts\AwwwEstrusListener.psc'
+Assert-Bridge (Test-Path -LiteralPath $estrusPath -PathType Leaf) 'Estrus listener missing'
+$source = (Get-Content -LiteralPath $estrusPath -Raw) -replace '(?m)^[ \t]*;[^\r\n]*', ''
+foreach ($event in 'OnInit', 'OnPlayerLoadGame') {
+    Assert-Bridge ((Get-PapyrusBody 'Event' $event) -match '\bInitializeAndReset\(\)') "$event must reset the listener"
+}
+
+$init = Get-PapyrusBody 'Function' 'InitializeAndReset'
+Assert-Bridge ($init -match 'GetFormFromFile\(0x00000801,\s*"AwwwCHIMBridge\.esp"\)\s+as\s+GlobalVariable') 'Listener must find the in-package switch'
+Assert-Bridge ($init -match 'Utility\.RandomInt\(1,\s*2147483647\)') 'Reload must generate a fresh nonce'
+$gate = Get-PapyrusBody 'Function' 'CanSend'
+Assert-Bridge ($gate -match 'sendEnabled\s*!=\s*None\s*&&\s*sendEnabled\.GetValue\(\)\s*==\s*1\.0') 'Only an exact value of one enables sending'
+foreach ($mod in 'AIAgent.esp', 'EstrusOStim.esp', 'OStim.esp') {
+    Assert-Bridge ($source.Contains('Game.IsPluginInstalled("' + $mod + '")')) "Missing optional dependency guard for $mod"
+}
+Assert-Bridge ($source -match 'SKSE\.GetPluginVersion\("OStim"\)\s*>=\s*0x07030053') 'Bind only to a supported OStim API'
+foreach ($event in 'OnEstrusStarted', 'OnEstrusEnded', 'OnThreadSceneChanged', 'OnOrgasm') {
+    $body = Get-PapyrusBody 'Event' $event
+    Assert-Bridge ($body -match '^\s*If !CanSend\(\)') "$event must check the enable gate first"
+}
+$nativeCalls = [regex]::Matches($source, '\bAIAgentFunctions\.(\w+)\s*\(')
+Assert-Bridge ($nativeCalls.Count -eq 1 -and $nativeCalls[0].Groups[1].Value -ieq 'logMessage') 'Estrus must use only the passive log native'
+Assert-Bridge ($source -match '"ext_passive_awww_estrus"') 'Estrus passive event type is missing'
+Assert-Bridge ($init -match 'RegisterForModEvent\("ostim_actor_orgasm",\s*"OnOrgasm"\)') 'Use the orgasm event emitted for NPC-only threads'
+Assert-Bridge ($init -notmatch '(?m)^\s*RegisterForModEvent\("ostim_orgasm"') 'The thread-0 orgasm event cannot drive NPC sampling'
+Assert-Bridge ($init -match 'RegisterForModEvent\("ostim_thread_end",\s*"OnThreadEnded"\)') 'Register for authoritative thread teardown'
+$orgasm = Get-PapyrusBody 'Event' 'OnOrgasm'
+Assert-Bridge ($orgasm -match 'threadId\s*==\s*targetThread as Float' -and $orgasm -match 'sender\s*==\s*targetActor') 'Orgasm sampling must match both thread and actor'
+$bind = Get-PapyrusBody 'Function' 'TryBind'
+Assert-Bridge ($bind -match 'OThread\.AddMetadata\(id,\s*EncounterTag\(\)\)') 'Include the encounter marker in the teardown event'
+$actorStart = Get-PapyrusBody 'Event' 'OnEstrusStarted'
+Assert-Bridge ($actorStart -match 'TryBind\(\)' -and $actorStart -match 'If\s+targetThread\s*<\s*0\s+ClearEncounter\(\)\s+Return\s+EndIf' -and $actorStart -notmatch 'Emit\("start",\s*""\)') 'Start events require a verified set and bound thread'
+$actorEnd = Get-PapyrusBody 'Event' 'OnEstrusEnded'
+Assert-Bridge ($actorEnd -notmatch 'Emit\(' -and $actorEnd -match 'RegisterForSingleUpdate\(') 'Actor-only end may schedule recovery and cannot emit a close'
+Assert-Bridge ($actorEnd -match '(?is)If OwnsThread\(\).*?If abEscaped\s+escapeObserved\s*=\s*True\s+EndIf') 'abEscaped may set escapeObserved only inside OwnsThread()'
+$threadEnd = Get-PapyrusBody 'Event' 'OnThreadEnded'
+Assert-Bridge ($threadEnd -match '^\s*If !CanSend\(\)' -and $threadEnd -match 'OJSON\.GetMetadata\(data\)' -and
+    $threadEnd -match 'OJSON\.GetActors\(data\)' -and $threadEnd -match 'EncounterTag\(\)' -and
+    $threadEnd -match 'CloseVerifiedEncounter\(\)' -and $threadEnd -notmatch 'If pendingScene') 'Teardown must verify its marker and actor roster and always close a bound encounter'
+$update = Get-PapyrusBody 'Event' 'OnUpdate'
+Assert-Bridge ($update -match 'ClearEncounter\(' -and $update -notmatch 'Emit\(') 'Recovery can clear local state without fabricating a close'
+$finish = Get-PapyrusBody 'Function' 'CloseVerifiedEncounter'
+Assert-Bridge ($finish -match '(?s)ClearEncounter\(\).*SendPacket\(') 'Retire the encounter before sending its single terminal packet'
+$sample = Get-PapyrusBody 'Function' 'SampleThread'
+Assert-Bridge ($sample -match '(?is)If !OwnsThread\(\)\s+Return\s+EndIf') 'A late sample must preserve the identity used by the queued teardown'
+'PASS: Papyrus Estrus listener source contract'

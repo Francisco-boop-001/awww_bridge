@@ -1,9 +1,9 @@
 {
   "name": "awww_bridge",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-dev.8",
   "schema_version": 2,
   "git_repo": "Francisco-boop-001/awww_bridge",
   "config_url": "../ext/awww_bridge/index.php",
-  "description": "Records completed Awww! scenes for CHIM-managed NPCs in history and memory.",
-  "server_compatibility_reference": "468584f7bfc34c2eaf76e6188efaf3294f4fd63c"
+  "description": "Records Awww! scenes and optionally adds actor-scoped Estrus context for CHIM-managed NPCs.",
+  "server_compatibility_reference": "3b40f9abfb135e22b4abb578e98ac0270b778760"
 }

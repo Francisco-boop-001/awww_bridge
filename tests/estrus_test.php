@@ -1,0 +1,250 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../server/lib/estrus.php';
+
+function estrusFixture(string $kind, int $seq, array $facts = [], string $time = '900'): array
+{
+    return ['ext_passive_awww_estrus', '1710000000000', $time, json_encode(array_merge([
+        'v' => 1, 'kind' => $kind, 'encounter_id' => '71-1', 'seq' => $seq,
+        'name' => 'Estrus Companion', 'formid' => 0xA2C94,
+    ], $facts), JSON_THROW_ON_ERROR)];
+}
+
+foreach ([
+    'ESTRUS_TENTACLE01_S84' => ['tentacle01', 's8'],
+    'estrus_tentacle02_s41' => ['tentacle02', 's4'],
+    'estrus_machine01_e81' => ['machine01', 'e81'],
+    'estrus_machine02_s66' => ['machine02', 's6'],
+    'estrus_etc01_e61' => ['etc01', 'e61'],
+    'estrus_etc02_s7' => ['etc02', 's7'],
+    'estrus_etc07_s9' => ['etc07', 's9'],
+    'estrus_etc08_s1' => ['etc08', 's1'],
+    'estrus_etc09_s5' => ['etc09', 's5'],
+    'estrus_tentacle01_e1' => ['tentacle01', 'e1'],
+    'estrus_tentacle01_e11' => ['tentacle01', 'e11'],
+    'estrus_etc09_e6' => null,
+    'estrus_machine02_s8' => null,
+    'estrus_tentacle01_s87' => null,
+    'estrus_pose_common01down' => null,
+    'estrus_unknown_s1' => null,
+] as $scene => $expected) {
+    check(awwwEstrusScene($scene) === $expected, "installed scene classification: $scene");
+}
+
+$start = awwwEstrusParse(estrusFixture('start', 1, ['set' => 'tentacle01']));
+$sample = awwwEstrusParse(estrusFixture('sample', 2, ['scene' => 'estrus_tentacle01_s2', 'count' => 0]));
+$count = awwwEstrusParse(estrusFixture('sample', 3, ['scene' => 'estrus_tentacle01_s41', 'count' => 2]));
+$close = awwwEstrusParse(estrusFixture('end', 4, ['escape_started' => true, 'count' => 1]));
+check($start !== null && $sample !== null && $count !== null && $close !== null, 'valid Estrus wire variants');
+foreach (['0', '4', 'abc', '900a', '-1', '9999999999999999999'] as $invalidTime) {
+    check(awwwEstrusParse(estrusFixture('start', 1, [], $invalidTime)) === null, "reject invalid game time $invalidTime");
+}
+$invalid = estrusFixture('start', 1);
+$invalid[1] = '3e4';
+check(awwwEstrusParse($invalid) === null, 'reject nondecimal client time');
+check(awwwEstrusParse(estrusFixture('start', 1, ['name' => 'Name|Bystander'])) === null, 'reject audience delimiter');
+check(awwwEstrusParse(estrusFixture('start', 1, ['count' => 0])) === null, 'start cannot assert a count');
+check(awwwEstrusParse(estrusFixture('end', 4, ['escape_started' => 'yes'])) === null, 'escape is a boolean');
+
+$character = str_repeat('c', 32);
+$token = str_repeat('a', 32);
+$session = json_encode(['status' => 'ready', 'profile_id' => 1, 'character_id' => $character, 'token' => $token]);
+$sessionRow = ['mode' => 'true', 'session' => $session, 'character' => $character];
+$lease = fopen('php://temp', 'r+');
+$scope = awwwEstrusScope($sessionRow, $token, $lease);
+check($scope !== null && $scope['load'] !== $token, 'accept ready bound character and keep a token fingerprint');
+check(awwwEstrusScope($sessionRow, $token, null) === null, 'require core request lease');
+check(awwwEstrusScope($sessionRow, '', $lease) === null, 'reject missing header');
+check(awwwEstrusScope($sessionRow, str_repeat('b', 32), $lease) === null, 'reject retired header');
+check(awwwEstrusScope(array_replace($sessionRow, ['mode' => 'false']), $token, $lease) === null, 'require Auto Switch');
+check(awwwEstrusScope(array_replace($sessionRow, ['session' => null]), $token, $lease) === null, 'require server session');
+check(awwwEstrusScope(array_replace($sessionRow, ['character' => str_repeat('d', 32)]), $token, $lease) === null, 'reject wrong character');
+fclose($lease);
+
+check(awwwEstrusAdvance([], $scope, $sample, 100) === null, 'sample requires start');
+check(awwwEstrusAdvance([], $scope, $close, 100) === null, 'close requires start');
+$state = awwwEstrusAdvance([], $scope, $start, 100);
+check(!array_key_exists('count', $state['active']), 'unsampled count is unknown');
+$state = awwwEstrusAdvance($state, $scope, $sample, 101);
+check($state['active']['count'] === 0, 'observed zero is stored');
+$state = awwwEstrusAdvance($state, $scope, $count, 102);
+check($state['active']['stage'] === 's4' && $state['active']['count'] === 2, 'same-tick samples follow sequence and normalize the stage');
+check(awwwEstrusAdvance($state, $scope, $sample, 103) === null, 'duplicate sequence cannot replace a newer sample');
+$foreign = awwwEstrusParse(estrusFixture('sample', 4, ['scene' => 'estrus_machine01_s1', 'count' => 8]));
+check(awwwEstrusAdvance($state, $scope, $foreign, 103) === null, 'different animation set cannot contribute stage or count');
+check(str_contains(awwwEstrusPrompt($state, $scope, 102, 10, 20, '000A2C94'), 'It forced you to climax repeatedly (at least 2 times).'),
+    'active prompt identifies the sample as a count with a verified lower bound at age zero');
+check(awwwEstrusPrompt($state, $scope, 111, 10, 20, '000A2C94') !== '', 'active prompt includes the last allowed second');
+check(awwwEstrusPrompt($state, $scope, 112, 10, 20, '000A2C94') === '', 'active prompt expires on wall time without a new game tick');
+$reloaded = array_replace($scope, ['load' => str_repeat('d', 64)]);
+check(awwwEstrusPrompt($state, $reloaded, 103, 10, 20, '000A2C94') === '', 'a retired load hides active facts');
+check(awwwEstrusAdvance($state, $reloaded, $close, 103) === null, 'orphan close cannot change memory after reload');
+$done = awwwEstrusAdvance($state, $scope, $close, 103);
+check($done['active'] === null && $done['completed']['count'] === 2 &&
+    $done['completed']['escape_started'], 'one close keeps the largest observed count and escape-start fact');
+check(awwwEstrusAdvance($done, $scope, $close, 104) === null, 'second close cannot claim history');
+check(awwwEstrusAdvance($done, $scope, $start, 104) === null, 'replayed start cannot reopen a closed encounter');
+check(awwwEstrusAdvance($done, $scope, $sample, 104) === null, 'late sample cannot reopen a closed encounter');
+check(awwwEstrusPrompt($done, $scope, 103, 10, 20, '000A2C94') !== '', 'completed prompt appears at age zero');
+check(awwwEstrusPrompt($done, $reloaded, 122, 10, 20, '000A2C94') !== '', 'restored completed snapshot survives the new token through the last allowed second');
+check(awwwEstrusPrompt($done, $reloaded, 123, 10, 20, '000A2C94') === '', 'aftermath has its own exact expiry');
+check(awwwEstrusPrompt([], $reloaded, 103, 10, 20, '000A2C94') === '', 'restored earlier snapshot contains no aftermath');
+check(awwwEstrusPrompt($done, array_replace($scope, ['character' => str_repeat('d', 32)]), 103, 10, 20, '000A2C94') === '', 'no cross-character prompt');
+
+
+check(str_contains(awwwEstrusPrompt($state, $scope, 102, 10, 20, '0x000a2c94'),
+    "Dark conjured tentacles — the kind whispered of in Sanguine's curses or Apocrypha's horrors — erupted around you and caught you. The encounter is still happening. While bound and naked, it is forcing relentless vaginal penetration on you."),
+    'a verified variation gives the NPC the set and observed forced-penetration phase');
+$bound = awwwEstrusAdvance(awwwEstrusAdvance([], $scope, $start, 100), $scope, $sample, 101);
+check(str_contains(awwwEstrusPrompt($bound, $scope, 101, 10, 20, '000A2C94'), 'You are bound tightly and immobilized.'),
+    'the named binding stage describes immobilization in present tense while active');
+$stripped = awwwEstrusAdvance(
+    awwwEstrusAdvance([], $scope, $start, 100),
+    $scope,
+    awwwEstrusParse(estrusFixture('sample', 2, ['scene' => 'estrus_tentacle01_s3'])),
+    101
+);
+check(str_contains(awwwEstrusPrompt($stripped, $scope, 101, 10, 20, '000A2C94'), 'It stripped your clothes off, leaving you naked and exposed.'),
+    'S3 describes full stripping rather than an attempt');
+$exhausted = awwwEstrusAdvance(
+    awwwEstrusAdvance([], $scope, $start, 100),
+    $scope,
+    awwwEstrusParse(estrusFixture('sample', 2, ['scene' => 'estrus_tentacle01_s9'])),
+    101
+);
+check(str_contains(awwwEstrusPrompt($exhausted, $scope, 101, 10, 20, '000A2C94'), 'leaving you collapsed, flushed, and exhausted afterward.'),
+    'S9 describes afterclimax exhaustion');
+$brokeFree = awwwEstrusAdvance(
+    awwwEstrusAdvance([], $scope, $start, 100),
+    $scope,
+    awwwEstrusParse(estrusFixture('end', 2, ['scene' => 'estrus_tentacle01_e11', 'escape_started' => true, 'count' => 1])),
+    101
+);
+$brokeFreePrompt = awwwEstrusPrompt($brokeFree, $scope, 101, 10, 20, '000A2C94');
+check(str_contains($brokeFreePrompt, 'You managed to tear free from its grip.') &&
+    str_contains($brokeFreePrompt, 'It forced you to climax.') &&
+    !str_contains($brokeFreePrompt, 'uncertain'),
+    'E11 escaped confirms breaking free and singular climax wording without repeating uncertain-escape text');
+$struggling = awwwEstrusAdvance(
+    awwwEstrusAdvance([], $scope, $start, 100),
+    $scope,
+    awwwEstrusParse(estrusFixture('sample', 2, ['scene' => 'estrus_tentacle01_e1'])),
+    101
+);
+check(str_contains(awwwEstrusPrompt($struggling, $scope, 101, 10, 20, '000A2C94'), 'You are struggling desperately to tear free.'),
+    'E1 escape transition stays distinct from E11 escaped');
+foreach (['000B2C94', 'FF001749', '', 'invalid'] as $replacementRef) {
+    check(awwwEstrusPrompt($state, $scope, 102, 10, 20, $replacementRef) === '' &&
+        awwwEstrusPrompt($done, $scope, 103, 10, 20, $replacementRef) === '',
+        "replacement ref receives neither active nor completed state: $replacementRef");
+}
+$legacy = $done;
+unset($legacy['actor_ref']);
+$legacy['v'] = 1;
+check(awwwEstrusPrompt($legacy, $scope, 103, 10, 20, '000A2C94') === '',
+    'unbound previous memory stays out of prompts');
+$otherStart = awwwEstrusParse(estrusFixture('start', 1, ['set' => 'machine02', 'formid' => 0xB2C94]));
+$otherState = awwwEstrusAdvance($done, $scope, $otherStart, 103);
+check(($otherState['actor_ref'] ?? null) === '000B2C94' && ($otherState['completed'] ?? null) === null,
+    'a verified replacement start cannot inherit the prior actor’s aftermath or replay cursor');
+$otherSample = awwwEstrusParse(estrusFixture('sample', 2, [
+    'scene' => 'estrus_machine02_s66', 'formid' => 0xB2C94,
+]));
+$otherState = awwwEstrusAdvance($otherState ?? [], $scope, $otherSample, 104);
+$otherPrompt = awwwEstrusPrompt($otherState ?? [], $scope, 104, 10, 20, '000B2C94');
+check(str_contains($otherPrompt, 'A strange Dwemer mechanical contraption snapped into place around you') &&
+    str_contains($otherPrompt, 'The forced penetration has turned frantic and overwhelming, driving you toward climax.') &&
+    !str_contains($otherPrompt, 'forced you to climax') && !str_contains($otherPrompt, 'fighting not to climax') &&
+    !str_contains($otherPrompt, 'did not climax'),
+    'Machine II stage 6 describes frantic forced penetration without inventing an orgasm count');
+$unmatched = awwwEstrusParse(estrusFixture('end', 4, ['escape_started' => true, 'formid' => 0xB2C94]));
+check(awwwEstrusAdvance($state, $scope, $unmatched, 103) === null, 'a close cannot adopt a previous actor’s active state');
+
+$tentacleAftermath = awwwEstrusPrompt($done, $scope, 103, 10, 20, '000A2C94');
+check(str_contains($tentacleAftermath, "Sanguine's curses or Apocrypha's horrors") &&
+    str_contains($tentacleAftermath, 'The encounter has ended.'), 'the aftermath identifies the tentacle framing in-world');
+check(str_contains($tentacleAftermath, 'You tried to break free, though how the encounter ended is uncertain.'),
+    'the end flag gives an attempt and leaves its result open when E*1 was not observed');
+$machineEnd = awwwEstrusParse(estrusFixture('end', 3, ['escape_started' => false, 'formid' => 0xB2C94]));
+$machineDone = awwwEstrusAdvance($otherState, $scope, $machineEnd, 105);
+$machineAftermath = awwwEstrusPrompt($machineDone, $scope, 105, 10, 20, '000B2C94');
+check(str_contains($machineAftermath, 'Dwemer mechanical contraption') &&
+    str_contains($machineAftermath, 'The encounter has ended.'), 'machine aftermath retains the in-world trigger without inventing a pressure plate');
+foreach ([$tentacleAftermath, $otherPrompt, $machineAftermath] as $inWorldPrompt) {
+    check(str_contains($inWorldPrompt, 'You do not know who conjured or triggered this unless you witnessed it yourself.') &&
+        preg_match('/shout|greybeards|silent ruin|blackreach|player|chaurus eggs|birth|pressure plate|estrus plague/i', $inWorldPrompt) === 0,
+        'keep the affected NPC’s knowledge in-world and omit unestablished mechanics or invented causes');
+}
+check(!str_contains($machineAftermath, "Sanguine's curses") && !str_contains($tentacleAftermath, 'Dwemer mechanical contraption'),
+    'the two accounts follow the verified set');
+foreach ([
+    'etc07' => 'ambushed you on a bedroll and pinned you down',
+    'etc08' => 'ambushed you on a bed and pinned you down',
+    'etc09' => 'living, viscous ooze surged over you',
+] as $set => $expectedPhrase) {
+    $setState = awwwEstrusAdvance([], $scope, awwwEstrusParse(estrusFixture('start', 1, ['set' => $set, 'formid' => 0xC2C94])), 100);
+    check(str_contains(awwwEstrusPrompt($setState, $scope, 100, 10, 20, '000C2C94'), $expectedPhrase),
+        "$set prompt uses concrete encounter opening");
+}
+$plainStart = awwwEstrusParse(estrusFixture('start', 1));
+$plainState = awwwEstrusAdvance([], $scope, $plainStart, 100);
+$plainPrompt = awwwEstrusPrompt($plainState, $scope, 100, 10, 20, '000A2C94');
+check(str_contains($plainPrompt, 'The encounter is still happening.') &&
+    !str_contains($plainPrompt, "Sanguine's curses") && !str_contains($plainPrompt, 'Dwemer mechanical contraption'),
+    'unknown set keeps an active encounter without inventing its origin');
+
+$second = awwwEstrusParse(estrusFixture('start', 1, ['encounter_id' => '71-2', 'set' => 'machine02']));
+$overlapping = awwwEstrusAdvance($done, $scope, $second, 105);
+$activeOnly = awwwEstrusPrompt($overlapping, $scope, 105, 10, 20, '000A2C94');
+check(str_contains($activeOnly, 'Dwemer mechanical contraption') && !str_contains($activeOnly, "Sanguine's curses"),
+    'a current encounter takes priority over recent aftermath for the same actor');
+check(str_contains(awwwEstrusPrompt($overlapping, $scope, 115, 10, 20, '000A2C94'), "Sanguine's curses"),
+    'earlier aftermath returns during its own window when current context expires');
+$unknownEscape = awwwEstrusParse(estrusFixture('end', 4));
+check($unknownEscape !== null && awwwEstrusAdvance($state, $scope, $unknownEscape, 103)['completed']['escape_started'] === null,
+    'a verified close can carry an unknown escape signal');
+
+final class EstrusCasFixture
+{
+    public int $reads = 0;
+    public int $writes = 0;
+
+    public function __construct(private array $outcomes, private array $active)
+    {
+    }
+
+    public function fetchOne(string $query, array $parameters): array
+    {
+        if (str_starts_with($query, 'WITH changed')) {
+            return $this->outcomes[$this->writes++] ?? [];
+        }
+        $this->reads++;
+        return ['id' => '17', 'npc_name' => 'Estrus Companion', 'refid' => '000A2C94',
+            'state' => json_encode($this->active, JSON_THROW_ON_ERROR)];
+    }
+}
+
+foreach ([
+    ['responses' => [['outcome' => 'conflict'], ['outcome' => 'applied']], 'queries' => 2, 'history' => 1],
+    ['responses' => [[], ['outcome' => 'applied']], 'queries' => 1, 'history' => 0],
+    ['responses' => [['outcome' => 'conflict'], ['outcome' => 'conflict']], 'queries' => 2, 'history' => 0],
+] as $case) {
+    $db = new EstrusCasFixture($case['responses'], $state);
+    $calls = 0;
+    awwwEstrusHandle($db, $scope, $close, 103, static function (array $info, string $audience, bool $returnId) use (&$calls): int {
+        $calls++;
+        check($info[0] === 'infoaction' && $audience === '|Estrus Companion|' && $returnId,
+            'only the affected actor receives the winning history call');
+        check(str_contains($info[3], 'encounter with conjured tentacles ended') &&
+            str_contains($info[3], 'forced relentless vaginal penetration on them') &&
+            str_contains($info[3], 'It forced them to climax at least 2 times.') &&
+            str_contains($info[3], 'They tried to break free, though the outcome was uncertain.') &&
+            !str_contains($info[3], 'S4') && !str_contains($info[3], 'pressure plate') &&
+            !str_contains($info[3], 'Estrus plague'),
+            'history uses concrete observed facts without raw IDs or invented lore');
+        return 1;
+    });
+    check($db->reads === $case['queries'] && $db->writes === $case['queries'] && $calls === $case['history'],
+        'only explicit conflict may reread and retry the CAS once');
+}
