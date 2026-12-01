@@ -12,10 +12,10 @@ function estrusFixture(string $kind, int $seq, array $facts = [], string $time =
 }
 
 foreach ([
-    'ESTRUS_TENTACLE01_S84' => ['tentacle01', 's8'],
-    'estrus_tentacle02_s41' => ['tentacle02', 's4'],
+    'ESTRUS_TENTACLE01_S84' => ['tentacle01', 's84'],
+    'estrus_tentacle02_s41' => ['tentacle02', 's41'],
     'estrus_machine01_e81' => ['machine01', 'e81'],
-    'estrus_machine02_s66' => ['machine02', 's6'],
+    'estrus_machine02_s66' => ['machine02', 's66'],
     'estrus_etc01_e61' => ['etc01', 'e61'],
     'estrus_etc02_s7' => ['etc02', 's7'],
     'estrus_etc07_s9' => ['etc07', 's9'],
@@ -69,7 +69,7 @@ check(!array_key_exists('count', $state['active']), 'unsampled count is unknown'
 $state = awwwEstrusAdvance($state, $scope, $sample, 101);
 check($state['active']['count'] === 0, 'observed zero is stored');
 $state = awwwEstrusAdvance($state, $scope, $count, 102);
-check($state['active']['stage'] === 's4' && $state['active']['count'] === 2, 'same-tick samples follow sequence and normalize the stage');
+check($state['active']['stage'] === 's41' && $state['active']['count'] === 2, 'same-tick samples follow sequence and retain the variation scene');
 check(awwwEstrusAdvance($state, $scope, $sample, 103) === null, 'duplicate sequence cannot replace a newer sample');
 $foreign = awwwEstrusParse(estrusFixture('sample', 4, ['scene' => 'estrus_machine01_s1', 'count' => 8]));
 check(awwwEstrusAdvance($state, $scope, $foreign, 103) === null, 'different animation set cannot contribute stage or count');
@@ -94,8 +94,8 @@ check(awwwEstrusPrompt($done, array_replace($scope, ['character' => str_repeat('
 
 
 check(str_contains(awwwEstrusPrompt($state, $scope, 102, 10, 20, '0x000a2c94'),
-    "Dark conjured tentacles — the kind whispered of in Sanguine's curses or Apocrypha's horrors — erupted around you and caught you. The encounter is still happening. While bound and naked, it is forcing relentless vaginal penetration on you."),
-    'a verified variation gives the NPC the set and observed forced-penetration phase');
+    "Dark conjured tentacles — the kind whispered of in Sanguine's curses or Apocrypha's horrors — erupted around you and caught you. The encounter is still happening. While bound and naked, it is forcing relentless vaginal penetration on you. You are hoisted high in midair in an upright posture with your hands bound behind your back and your knees parted."),
+    'a verified variation gives the NPC the set, phase, and exact extracted posture');
 $bound = awwwEstrusAdvance(awwwEstrusAdvance([], $scope, $start, 100), $scope, $sample, 101);
 check(str_contains(awwwEstrusPrompt($bound, $scope, 101, 10, 20, '000A2C94'), 'You are bound tightly and immobilized.'),
     'the named binding stage describes immobilization in present tense while active');
@@ -179,6 +179,42 @@ foreach ([$tentacleAftermath, $otherPrompt, $machineAftermath] as $inWorldPrompt
 check(!str_contains($machineAftermath, "Sanguine's curses") && !str_contains($tentacleAftermath, 'Dwemer mechanical contraption'),
     'the two accounts follow the verified set');
 foreach ([
+    'tentacle01' => [
+        ['estrus_tentacle01_s45', 'hoisted high in midair and leaned far back with your thighs spread wide apart'],
+        ['estrus_tentacle01_s61', 'both legs hoisted above your head and spread wide open'],
+        ['estrus_tentacle01_s83', 'arched nearly flat on your back with your knees splayed wide and one foot hooked higher'],
+    ],
+    'machine01' => [
+        ['estrus_machine01_s44', 'suspended nearly horizontal on your back in the contraption with your hands locked behind your back'],
+        ['estrus_machine01_s7', 'stretched flat on your back along the frame with your arms pinned straight back behind your head'],
+    ],
+    'etc01' => [
+        ['estrus_etc01_s44', 'suspended pitched forward in the creature mass with your arms spread out wide'],
+        ['estrus_etc01_s45', 'hoisted leaning back with your knees tucked high and wide'],
+    ],
+    'etc07' => [
+        ['estrus_etc07_s1', 'lying flat on your back on the bedroll'],
+        ['estrus_etc07_s61', 'hips tilted up and your knees pulled back and spread wide open'],
+    ],
+    'etc09' => [
+        ['estrus_etc09_s1', 'lying flat on your back on the ground'],
+        ['estrus_etc09_s61', 'pinned on your back with your hips tilted up'],
+    ],
+] as $poseSet => $cases) {
+    $poseStart = awwwEstrusAdvance([], $scope, awwwEstrusParse(estrusFixture('start', 1, ['set' => $poseSet, 'formid' => 0xD2C94])), 100);
+    $seq = 2;
+    foreach ($cases as [$poseScene, $phrase]) {
+        $poseState = awwwEstrusAdvance($poseStart, $scope, awwwEstrusParse(estrusFixture('sample', $seq++, ['scene' => $poseScene, 'formid' => 0xD2C94])), 101);
+        $rendered = awwwEstrusPrompt($poseState, $scope, 101, 10, 20, '000D2C94');
+        check(str_contains($rendered, $phrase) && !str_contains($rendered, strtoupper(explode('_', $poseScene)[2])),
+            "$poseScene includes verified posture ($phrase) without leaking raw scene codes");
+        if ($poseSet === 'etc09') {
+            check(!str_contains($rendered, 'bedroll') && !str_contains($rendered, ' on the bed.'),
+                "$poseScene does not hallucinate a bedroll or bed onto living ooze");
+        }
+    }
+}
+foreach ([
     'etc07' => 'ambushed you on a bedroll and pinned you down',
     'etc08' => 'ambushed you on a bed and pinned you down',
     'etc09' => 'living, viscous ooze surged over you',
@@ -238,9 +274,10 @@ foreach ([
             'only the affected actor receives the winning history call');
         check(str_contains($info[3], 'encounter with conjured tentacles ended') &&
             str_contains($info[3], 'forced relentless vaginal penetration on them') &&
+            str_contains($info[3], 'They were hoisted high in midair in an upright posture with their hands bound behind their back and their knees parted.') &&
             str_contains($info[3], 'It forced them to climax at least 2 times.') &&
             str_contains($info[3], 'They tried to break free, though the outcome was uncertain.') &&
-            !str_contains($info[3], 'S4') && !str_contains($info[3], 'pressure plate') &&
+            !str_contains($info[3], 'S41') && !str_contains($info[3], 'S4') && !str_contains($info[3], 'pressure plate') &&
             !str_contains($info[3], 'Estrus plague'),
             'history uses concrete observed facts without raw IDs or invented lore');
         return 1;

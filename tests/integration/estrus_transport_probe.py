@@ -295,10 +295,11 @@ class Probe:
         assert state() is None
         assert self.send(marker=start) == (200, CLOSE) and state()["active"]["seq"] == 1
         assert self.send(marker=packet("sample", 2, scene="estrus_tentacle01_s41", count=0)) == (200, CLOSE)
-        assert state()["active"]["count"] == 0 and state()["active"]["stage"] == "s4"
+        assert state()["active"]["count"] == 0 and state()["active"]["stage"] == "s41"
         active = self.prompt("Estrus Fixture", TOKEN)
         assert "Sanguine's curses or Apocrypha's horrors" in active and "forcing relentless vaginal penetration on you" in active
-        assert "S4" not in active and "You are fighting not to climax." in active and "Estrus plague" not in active
+        assert "hoisted high in midair in an upright posture" in active
+        assert "S41" not in active and "S4" not in active and "You are fighting not to climax." in active and "Estrus plague" not in active
         for replacement in ("000B2C94", "FF001749"):
             self.sql(f"UPDATE public.core_npc_master SET refid='{replacement}' WHERE npc_name='Estrus Fixture'")
             assert self.prompt("Estrus Fixture", TOKEN) == ""
@@ -361,8 +362,9 @@ class Probe:
             ORDER BY rowid DESC LIMIT 1
         """)
         assert "encounter with a Dwemer contraption ended" in machine_history and "overwhelming climax phase" in machine_history
+        assert "They were held seated high off the floor with their legs stretched forward and spread wide apart." in machine_history
         assert "It forced them to climax." in machine_history
-        assert "S6" not in machine_history and "pressure plate" not in machine_history
+        assert "S66" not in machine_history and "S6" not in machine_history and "pressure plate" not in machine_history
         machine_done = self.prompt("Estrus Fixture", TOKEN)
         assert "Dwemer mechanical contraption" in machine_done and "The encounter has ended." in machine_done
         assert "Sanguine's curses" not in machine_done and "pressure plate" not in machine_done
