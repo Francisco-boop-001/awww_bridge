@@ -109,6 +109,12 @@ Event OnEstrusStarted(Form akTarget, Int aiType, Int aiSetNum)
         ClearEncounter()
         Return
     EndIf
+    If IsDynamicRef(who.GetFormID())
+        If AIAgentFunctions.getAgentByName(name) != who || !WriteActorMark(who)
+            ClearEncounter()
+            Return
+        EndIf
+    EndIf
     Emit("start", ",\"set\":\"" + setName + "\"")
     If !pendingScene
         SampleThread()
@@ -307,7 +313,68 @@ String Function ExpectedSet(Int sceneType, Int setNumber)
     Return ""
 EndFunction
 
-Bool Function SafeWireString(String value, Int limit)
+Bool Function IsDynamicRef(Int formId) Global
+    Return formId >= -16777216 && formId < 0
+EndFunction
+
+Bool Function WriteActorMark(Actor who)
+    ; Each rank is a base-128 digit. The last rank commits both numbers.
+    Faction lastRank = Game.GetFormFromFile(0x0000080B, "AwwwCHIMBridge.esp") as Faction
+    If lastRank == None || loadNonce < 1 || encounterNumber < 1
+        Return False
+    EndIf
+    who.RemoveFromFaction(lastRank)
+    If who.IsInFaction(lastRank)
+        Return False
+    EndIf
+    Return WriteMarkerNumber(who, 0x00000802, loadNonce) && WriteMarkerNumber(who, 0x00000807, encounterNumber) && ReadActorMark(who) == encounter
+EndFunction
+
+Bool Function WriteMarkerNumber(Actor who, Int firstForm, Int value) Global
+    Int index = 0
+    While index < 5
+        Faction digit = Game.GetFormFromFile(firstForm + index, "AwwwCHIMBridge.esp") as Faction
+        If digit == None
+            Return False
+        EndIf
+        If !who.IsInFaction(digit)
+            who.AddToFaction(digit)
+        EndIf
+        who.SetFactionRank(digit, value % 128)
+        value /= 128
+        index += 1
+    EndWhile
+    Return True
+EndFunction
+
+Int Function ReadMarkerNumber(Actor who, Int firstForm) Global
+    Int index = 4
+    Int value = 0
+    While index >= 0
+        Faction digit = Game.GetFormFromFile(firstForm + index, "AwwwCHIMBridge.esp") as Faction
+        If digit == None
+            Return 0
+        EndIf
+        Int rank = who.GetFactionRank(digit)
+        If rank < 0 || rank > 127 || (index == 4 && rank > 7)
+            Return 0
+        EndIf
+        value = value * 128 + rank
+        index -= 1
+    EndWhile
+    Return value
+EndFunction
+
+String Function ReadActorMark(Actor who)
+    Int nonce = ReadMarkerNumber(who, 0x00000802)
+    Int counter = ReadMarkerNumber(who, 0x00000807)
+    If nonce < 1 || nonce != loadNonce || counter < 1
+        Return ""
+    EndIf
+    Return nonce + "-" + counter
+EndFunction
+
+Bool Function SafeWireString(String value, Int limit) Global
     Int size = StringUtil.GetLength(value)
     If size < 1 || size > limit
         Return False
@@ -331,14 +398,62 @@ Function Emit(String kind, String facts)
 EndFunction
 
 String Function BuildPacket(String kind, String facts)
+    Int formId = targetActor.GetFormID()
+    Int version = 1
+    If IsDynamicRef(formId)
+        If ReadActorMark(targetActor) != encounter
+            Return ""
+        EndIf
+        version = 2
+    EndIf
     eventSequence += 1
-    Return "{\"v\":1,\"kind\":\"" + kind + "\",\"encounter_id\":\"" + encounter + \
-        "\",\"seq\":" + eventSequence + ",\"formid\":" + targetActor.GetFormID() + \
+    Return "{\"v\":" + version + ",\"kind\":\"" + kind + "\",\"encounter_id\":\"" + encounter + \
+        "\",\"seq\":" + eventSequence + ",\"formid\":" + formId + \
         ",\"name\":\"" + targetName + "\"" + facts + "}"
 EndFunction
 
 Function SendPacket(String payload)
-    If CanSend()
-        AIAgentFunctions.logMessage(payload, "ext_passive_awww_estrus")
+    If CanSend() && payload != ""
+        SendPassive(payload)
     EndIf
+EndFunction
+
+Function SendPassive(String payload) Global
+    AIAgentFunctions.logMessage(payload, "ext_passive_awww_estrus")
+EndFunction
+
+Function DispatchExternalCommand(String npcName, String fullCommand, String challenge) Global
+    If fullCommand != "ExtCmdAwwwEstrusListener_Proof" || StringUtil.GetLength(challenge) != 32 || !SafeWireString(npcName, 80)
+        Return
+    EndIf
+    Quest bridge = Game.GetFormFromFile(0x00000800, "AwwwCHIMBridge.esp") as Quest
+    If bridge == None
+        Return
+    EndIf
+    AwwwEstrusListener listener = bridge.GetAlias(0) as AwwwEstrusListener
+    If listener == None || !listener.CanSend()
+        Return
+    EndIf
+    Int index = 0
+    While index < 32
+        If StringUtil.Find("0123456789abcdef", StringUtil.GetNthChar(challenge, index)) < 0
+            Return
+        EndIf
+        index += 1
+    EndWhile
+
+    Actor responder = AIAgentFunctions.getAgentByName(npcName)
+    If responder == None || responder.GetDisplayName() != npcName
+        Return
+    EndIf
+    Int formId = responder.GetFormID()
+    If !IsDynamicRef(formId)
+        Return
+    EndIf
+    String mark = listener.ReadActorMark(responder)
+    If mark == ""
+        Return
+    EndIf
+    SendPassive("{\"v\":2,\"kind\":\"proof\",\"challenge\":\"" + challenge + "\",\"encounter_id\":\"" + mark + \
+        "\",\"formid\":" + formId + ",\"name\":\"" + responder.GetDisplayName() + "\"}")
 EndFunction

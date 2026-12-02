@@ -38,7 +38,7 @@ class EspTest(unittest.TestCase):
         self.assertEqual([value for kind, value in header if kind == b"MAST"], [b"Skyrim.esm\0"])
         self.assertAlmostEqual(unpack_from("<f", dict(header)[b"HEDR"])[0], 1.70)
         self.assertEqual(dict(header)[b"CNAM"], b"CHIM-Awww-dev\0")
-        self.assertEqual(unpack("<fII", dict(header)[b"HEDR"])[1:], (4, 0x802))
+        self.assertEqual(unpack("<fII", dict(header)[b"HEDR"])[1:], (15, 0x80C))
 
         tag, size, label, group_type = unpack_from("<4sI4sI", esp, group_start)
         self.assertEqual((tag, label, group_type), (b"GRUP", b"QUST", 0))
@@ -75,16 +75,32 @@ class EspTest(unittest.TestCase):
 
         tag, size, label, group_type = unpack_from("<4sI4sI", esp, glob_group)
         self.assertEqual((tag, label, group_type), (b"GRUP", b"GLOB", 0))
-        self.assertEqual(glob_group + size, len(esp))
+        faction_group = glob_group + size
         glob_start = glob_group + 24
         tag, size, flags, form_id = unpack_from("<4sIII", esp, glob_start)
         self.assertEqual((tag, flags, form_id), (b"GLOB", 0, 0x01000801))
-        self.assertEqual(glob_start + 24 + size, len(esp))
-        self.assertEqual(dict(fields(esp[glob_start + 24:])), {
+        self.assertEqual(glob_start + 24 + size, faction_group)
+        self.assertEqual(dict(fields(esp[glob_start + 24:faction_group])), {
             b"EDID": b"AwwwEstrusSendEnabled\0",
             b"FNAM": b"f",
             b"FLTV": bytes(4),
         })
+        tag, size, label, group_type = unpack_from("<4sI4sI", esp, faction_group)
+        self.assertEqual((tag, label, group_type), (b"GRUP", b"FACT", 0))
+        self.assertEqual(faction_group + size, len(esp))
+        offset = faction_group + 24
+        for index in range(10):
+            tag, size, flags, form_id = unpack_from("<4sIII", esp, offset)
+            self.assertEqual((tag, flags, form_id), (b"FACT", 0, 0x01000802 + index))
+            end = offset + 24 + size
+            self.assertEqual(list(fields(esp[offset + 24:end])), [
+                (b"EDID", f"AwwwEstrusActorMark{index}\0".encode("ascii")),
+                (b"DATA", b"\x01\0\0\0"),
+                (b"CRVA", bytes(20)),
+                (b"VENV", bytes(12)),
+            ])
+            offset = end
+        self.assertEqual(offset, len(esp))
         self.assertEqual(seq, b"\x00\x08\x00\x01")
 
     def test_ff_marker_probe_contains_only_a_hidden_faction(self):

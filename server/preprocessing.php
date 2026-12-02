@@ -9,7 +9,7 @@ if ($type === 'ext_passive_awww_estrus') {
         if (awwwEstrusEnabled()) {
             $event = awwwEstrusParse($gameRequest);
             $db = $GLOBALS['db'];
-            if ($event !== null && ($scope = awwwEstrusCurrentScope($db)) !== null) {
+            if ($event !== null && ($scope = awwwEstrusCurrentScope($db, $gameRequest[1] ?? null)) !== null) {
                 awwwEstrusHandle($db, $scope, $event, time(), logEvent(...));
             }
         }

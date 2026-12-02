@@ -6,6 +6,7 @@ from struct import pack
 
 QUEST_FORM_ID = 0x01000800
 ESTRUS_SEND_FORM_ID = 0x01000801
+ESTRUS_MARKER_FORMS = range(0x01000802, 0x0100080C)
 PLAYER_FORM_ID = 0x14
 FORM_VERSION = 44
 ALIAS_SCRIPTS = (b"AwwwCHIMBridge", b"AwwwEstrusListener")
@@ -35,7 +36,7 @@ def quest_script():
 
 def plugin_bytes():
     header_fields = b"".join((
-        field(b"HEDR", pack("<fII", 1.70, 4, 0x802)),
+        field(b"HEDR", pack("<fII", 1.70, 5 + len(ESTRUS_MARKER_FORMS), 0x80C)),
         field(b"CNAM", b"CHIM-Awww-dev\0"),
         field(b"MAST", b"Skyrim.esm\0"),
         field(b"DATA", bytes(8)),
@@ -61,7 +62,23 @@ def plugin_bytes():
         field(b"FNAM", b"f"),
         field(b"FLTV", pack("<f", 0.0)),
     )), form_id=ESTRUS_SEND_FORM_ID)
-    return record(b"TES4", header_fields, flags=0x200) + group(b"QUST", quest) + group(b"GLOB", send_enabled)
+    markers = b"".join(
+        record(
+            b"FACT",
+            field(b"EDID", f"AwwwEstrusActorMark{index}\0".encode("ascii"))
+            + field(b"DATA", pack("<I", 1))  # Hidden From NPC, no relations or AI roles.
+            + field(b"CRVA", bytes(20))
+            + field(b"VENV", bytes(12)),
+            form_id=form_id,
+        )
+        for index, form_id in enumerate(ESTRUS_MARKER_FORMS)
+    )
+    return (
+        record(b"TES4", header_fields, flags=0x200)
+        + group(b"QUST", quest)
+        + group(b"GLOB", send_enabled)
+        + group(b"FACT", markers)
+    )
 
 
 def main():

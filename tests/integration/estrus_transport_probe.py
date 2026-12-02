@@ -4,6 +4,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
+from hashlib import md5
 import json
 import os
 import re
@@ -123,11 +124,26 @@ class Probe:
         self.instrument("lib/core/llm_connector.class.php", "public function getConnector($currentConnectorData)\n    {",
                         r"""file_put_contents(getenv('AWWW_TRACE').'/entries', "connector\n", FILE_APPEND | LOCK_EX);
         return new class { public function __call($name, $args) { return false; } };""")
+        # Install the prompt capture before any worker loads the pinned dispatcher.
+        main = self.site / "main.php"
+        code = main.read_text()
+        flag = "($_GET['awww_fixture_prompt'] ?? '') === '1'"
+        autofill = "            if (!empty($GLOBALS['AUTOFILL_CUSTOM_PROFILES'])) {"
+        assert code.count(autofill) == 1
+        code = code.replace(autofill, f"            if (!({flag}) && !empty($GLOBALS['AUTOFILL_CUSTOM_PROFILES'])) {{", 1)
+        anchor = "$latestDiaryContext = function_exists('chimBuildLatestDiaryContextBlock')"
+        assert code.count(anchor) == 1
+        capture = r"""if (""" + flag + r""") {
+    echo 'AWWW_PROMPT=' . json_encode($characterBottomInjections, JSON_THROW_ON_ERROR) . "\n";
+    return;
+}
+"""
+        main.write_text(code.replace(anchor, capture + anchor, 1))
         run("mount", "--bind", self.site, DOCUMENT_ROOT / "HerikaServer")
         self.bound = True
         env = dict(os.environ, AWWW_PROBE="1", AWWW_TRACE=str(self.trace), PHPUNIT_TEST="1", PHP_CLI_SERVER_WORKERS="4")
         with self.log.open("wb") as output:
-            self.server = subprocess.Popen(["php", "-d", "display_errors=0", "-S", "127.0.0.1:8081",
+            self.server = subprocess.Popen(["php", "-d", "display_errors=0", "-d", "opcache.enable=0", "-S", "127.0.0.1:8081",
                                             "-t", str(DOCUMENT_ROOT)],
                                            cwd=DOCUMENT_ROOT / "HerikaServer", env=env, stdout=output, stderr=output,
                                            start_new_session=True)
@@ -160,12 +176,12 @@ class Probe:
     def entries(self):
         return (self.trace / "entries").read_text().splitlines()
 
-    def send(self, gamets=900, token=TOKEN, marker="synthetic_marker", *, stamp=None):
+    def send(self, gamets=900, token=TOKEN, marker="synthetic_marker", *, stamp=None, event=EVENT):
         if stamp is None:
             (self.trace / "entries").write_text("")
             self.stamp += 1
             stamp = self.stamp
-        data = base64.b64encode(f"{EVENT}|{stamp}|{gamets}|{marker}".encode()).decode()
+        data = base64.b64encode(f"{event}|{stamp}|{gamets}|{marker}".encode()).decode()
         headers = {} if token is None else {"X-CHIM-Playthrough": token}
         request = Request(f"http://127.0.0.1:8081/HerikaServer/comm.php?DATA={data}", headers=headers)
         try:
@@ -373,6 +389,8 @@ class Probe:
         self.compare_and_set()
         self.settings()
         self.legacy_fixtures()
+        self.ordinary_load_estrus()
+        self.dynamic_companions()
         print("PASS candidate: real comm.php, scoped prompts and history, races, CAS outcomes, and settings", flush=True)
 
     def reject_duplicate_names(self, close):
@@ -481,6 +499,145 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         finally:
             self.sql(f"DROP DATABASE {database}")
 
+    def ordinary_load_estrus(self):
+        self.set_session(False, TOKEN)
+        actor = "Ordinary Load Fixture"
+
+        def init():
+            assert self.send(1200, "legacy", "3.5.1", event="init")[0] == 200
+            assert self.sql("SELECT ts FROM public.eventlog WHERE type='init' ORDER BY rowid DESC LIMIT 1") == str(self.stamp)
+
+        def packet(kind, seq, **facts):
+            return json.dumps({"v": 1, "kind": kind, "encounter_id": "72-1", "seq": seq,
+                               "name": actor, "formid": 0x13483} | facts, separators=(",", ":"))
+
+        def state():
+            value = self.sql(f"""
+                SELECT coalesce(plugin_extended_data->'awww_estrus', 'null'::jsonb)
+                FROM public.core_npc_master WHERE npc_name='{actor}'
+            """)
+            return json.loads(value or "null")
+
+        def history():
+            return int(self.sql(f"""
+                SELECT count(*) FROM public.eventlog WHERE type='infoaction' AND people='|{actor}|'
+            """))
+
+        def ensure_actor():
+            self.sql(f"""
+                INSERT INTO public.core_npc_master (npc_name, refid, md5, profile_id)
+                SELECT '{actor}', '00013483', md5('{actor}'), id
+                FROM public.core_profiles ORDER BY id LIMIT 1 ON CONFLICT (npc_name) DO NOTHING
+            """)
+
+        init()
+        ensure_actor()
+        start = packet("start", 1, set="tentacle01")
+        assert self.send(1201, None, start) == (200, CLOSE) and state() is None
+        assert self.send(1201, TOKEN, start) == (200, CLOSE) and state() is None
+        assert self.send(1201, "legacy", start) == (200, CLOSE)
+        assert state()["active"]["seq"] == 1 and state()["actor_ref"] == "00013483"
+        sample = packet("sample", 2, scene="estrus_tentacle01_s41", count=0)
+        assert self.send(1202, "legacy", sample) == (200, CLOSE)
+        assert "hoisted high in midair" in self.prompt(actor, "legacy")
+        close = packet("end", 3)
+        assert self.send(1203, "legacy", close) == (200, CLOSE)
+        old_stamp = self.stamp
+        assert state()["active"] is None and history() == 1
+        assert "The encounter has ended" in self.prompt(actor, "legacy")
+        assert self.send(1203, "legacy", close, stamp=old_stamp) == (200, CLOSE) and history() == 1
+
+        init()
+        ensure_actor()
+        assert self.prompt(actor, "legacy") == ""
+        assert self.send(1201, "legacy", start) == (200, CLOSE) and state()["active"]["seq"] == 1
+        before = history()
+        assert self.send(1203, "legacy", close, stamp=old_stamp) == (200, CLOSE)
+        assert state()["active"]["seq"] == 1 and history() == before
+        print("PASS ordinary_load_estrus: stock CHIM init, scoped context, one close, and stale packet rejection", flush=True)
+
+    def dynamic_companions(self):
+        self.set_session(False, TOKEN)
+
+        def init():
+            assert self.send(1300, "legacy", "3.5.1", event="init")[0] == 200
+            assert self.sql("SELECT ts FROM public.eventlog WHERE type='init' ORDER BY rowid DESC LIMIT 1") == str(self.stamp)
+
+        def packet(kind, actor, ref, mark, **facts):
+            return json.dumps(dict(v=2, kind=kind, name=actor, formid=int(ref, 16) - 2**32,
+                                   encounter_id=mark) | facts, separators=(",", ":"))
+
+        def state(actor):
+            return json.loads(self.sql(f"""
+                SELECT COALESCE(plugin_extended_data->'awww_estrus', 'null'::jsonb)
+                FROM public.core_npc_master WHERE npc_name='{actor}'
+            """))
+
+        def dialogue(actor, respond=None, *, expect_challenge=True):
+            self.stamp += 1
+            data = base64.b64encode(f"inputtext_s|{self.stamp}|1305|Prisoner: What happened?".encode()).decode()
+            query = f"DATA={data}&profile={md5(actor.encode()).hexdigest()}&awww_fixture_prompt=1"
+            request = Request(f"http://127.0.0.1:8081/HerikaServer/stream.php?{query}",
+                              headers={"X-CHIM-Playthrough": "legacy"})
+            with urlopen(request, timeout=25) as response:
+                proof_line = re.escape(actor.encode()) + rb"\|command\|ExtCmdAwwwEstrusListener_Proof@([a-f0-9]{32})\r\n"
+                challenge = None
+                while line := response.readline():
+                    if match := re.fullmatch(proof_line, line):
+                        assert expect_challenge and challenge is None
+                        challenge = match[1].decode()
+                        if respond is not None:
+                            assert self.send(1305, "legacy", respond(challenge)) == (200, CLOSE)
+                    elif line.startswith(b"AWWW_PROMPT="):
+                        assert bool(challenge) == expect_challenge, (actor, line)
+                        return json.loads(line.removeprefix(b"AWWW_PROMPT=")), challenge
+                raise AssertionError(f"CHIM did not render the fixture prompt for {actor}")
+
+        init()
+        actors = (
+            ("Alder FF Fixture", "FF001749", "73-1", "tentacle01", "You are bound tightly"),
+            ("Birch FF Fixture", "FF012345", "73-2", "machine02", "Dwemer mechanical contraption"),
+        )
+        for actor, ref, mark, set_name, expected in actors:
+            self.sql(f"""
+                INSERT INTO public.core_npc_master (npc_name, refid, md5, profile_id)
+                SELECT '{actor}', '{ref}', md5('{actor}'), id
+                FROM public.core_profiles ORDER BY id LIMIT 1
+            """)
+            assert self.send(1301, "legacy", packet("start", actor, ref, mark, v=1, seq=1, set=set_name)) == (200, CLOSE)
+            assert state(actor) is None
+            assert self.send(1301, "legacy", packet("start", actor, ref, mark, seq=1, set=set_name)) == (200, CLOSE)
+            assert state(actor)["actor_ref"] == ref
+            scene = f"estrus_{set_name}_s2"
+            assert self.send(1302, "legacy", packet("sample", actor, ref, mark, seq=2, scene=scene)) == (200, CLOSE)
+            def prove(challenge):
+                return packet("proof", actor, ref, mark, challenge=challenge)
+
+            def close_and_prove(challenge):
+                assert self.send(1303, "legacy", packet("end", actor, ref, mark, seq=3)) == (200, CLOSE)
+                return prove(challenge)
+
+            output, _ = dialogue(actor, prove)
+            assert expected in output and "The encounter is still happening." in output, output
+            output, _ = dialogue(actor, close_and_prove)
+            assert "The encounter has ended." in output and "The encounter is still happening." not in output
+            assert state(actor)["active"] is None and state(actor)["completed"]["id"] == mark
+            assert self.sql(f"SELECT count(*) FROM public.eventlog WHERE type='infoaction' AND people='|{actor}|'") == "0"
+
+        actor, ref, mark, _, _ = actors[0]
+        correct = lambda c: packet("proof", actor, ref, mark, challenge=c)
+        verified, used_challenge = dialogue(actor, correct)
+        assert "The encounter has ended." in verified and "Dwemer mechanical contraption" not in verified
+        wrong = lambda c: packet("proof", actor, ref, "73-3", challenge=c)
+        assert dialogue(actor, wrong)[0] == "", "same name and full FF ID with another mark"
+        assert dialogue(actor, lambda _: correct(used_challenge))[0] == "", "replayed answer"
+        assert dialogue(actor)[0] == "", "missing answer"
+        init()
+        assert dialogue(actor, expect_challenge=False) == ("", None), "ordinary load retired FF aftermath"
+
+        print("PASS dynamic companions: real CHIM dialogue and passive proof for two FF actors, replacement, replay, and reload",
+              flush=True)
+
     def race(self, *payloads):
         first_stamp = self.stamp + 1
         self.stamp += len(payloads)
@@ -501,9 +658,12 @@ $GLOBALS['db'] = new sql();
 $GLOBALS['HERIKA_NAME'] = $argv[1];
 $_SERVER['HTTP_X_CHIM_PLAYTHROUGH'] = $argv[2];
 require '/var/www/html/HerikaServer/ext/awww_bridge/context_pre.php';
-echo chimRenderPromptInjections('character_bottom', ['herika_name' => $argv[1]]);
+echo chimRenderPromptInjections('character_bottom', [
+    'herika_name' => $argv[1],
+    'game_request' => ['inputtext_s', $argv[3], '1203', 'Player: What happened?'],
+]);
 """)
-        return run("php", program, name, token, text=True, capture_output=True).stdout.strip()
+        return run("php", program, name, token, str(self.stamp + 1), text=True, capture_output=True).stdout.strip()
 
     def stop(self):
         if self.server is not None and self.server.poll() is None:

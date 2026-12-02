@@ -1,9 +1,96 @@
-# Estrus dev.9 acceptance
+# Awww! Estrus milestone 1 acceptance
 
-This default-off Awww! bridge build includes optional Estrus support. Use the paired dev.9 game and server files on a disposable MO2 profile and CHIM server.
+The current local candidate is 0.1.0-dev.11.
 
-The server retains the verified scene variation and adds a mapped pose description to the affected NPC's prompt and encounter history. Older stage-only records still give the phase description.
+The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
-The exact dev.9 server payload passed the disposable CHIM HTTP probe. All 220 PHP checks and the Papyrus source contract, ESP, and archive tests passed. The game binaries match dev.8 byte for byte.
+## Server evidence
 
-Skyrim acceptance still includes a Tentacle01 encounter with one managed companion, a late count sample, one verified close, and paired save restoration. Keep both Estrus switches off until the matching test server handler is in place.
+The pinned revision was HerikaServer `3b40f9abfb135e22b4abb578e98ac0270b778760`. The probe ran `/HerikaServer/comm.php` with a private mount, loopback-only network, fresh PostgreSQL cluster and a fake connector in `DwemerAI4Skyrim3-test2`.
+
+- The matching fixture received one synthetic event and closed before `MAIN`. It wrote zero generic history rows and made zero connector calls.
+- With the handler absent, disabled or outdated, each synthetic marker reached `MAIN` and produced one generic history row with CHIM interaction on and off. The fixture observed zero connector calls in these six cases.
+- Missing or retired headers with positive timestamps returned HTTP 409 while Auto Switch was on. A supplied retired header returned 409 for zero and negative timestamps as well. Missing headers with zero, negative or nonnumeric timestamps reached the fixture, which closed without writing. Valid headers with invalid game timestamps and Auto Switch off also left no memory or history.
+- The fixture kept the real core shared lease while the request was in flight. The switch failed to acquire its exclusive lease until the request finished. A subsequent token change rejected the prior token.
+- The candidate accepted one exact managed actor. A same-name packet with another reference left no state. The registered `character_bottom` callback exposed facts to the matching NPC, rejected an unrelated name and the Narrator, and preserved completed memory under a renewed token for the same character. Concurrent closes produced one actor-only history row. A concurrent close and sample finished closed. A forced history insert failure preserved the claim and a replay made no second attempt.
+
+- PostgreSQL returned explicit applied and conflict outcomes and no outcome row for a forced SQL failure. The PHP fixture asserted that only a conflict retries, with at most one reread.
+- The packaged server files passed the pinned HTTP probe. The original Awww! HTTP smoke and 22 settings integration checks also passed.
+
+## Build evidence
+
+The existing quest, player alias and SEQ remain in the same ESP. The second alias script and default-off float global passed the binary layout test. Caprica compiled both scripts. Its custom mod-event warnings leave event registration and callbacks to the Skyrim check.
+
+The 176 PHP checks, ESP and package suites, and Papyrus source contract checks passed. The full and game-only archives contain identical game files. The embedded server package and flat catalog contain the same server files. The full ZIP SHA-256 is 67bab6d75b5c5e88283a1b4147cad8427065335a8b6480aa9ce146fade860492.
+
+## One-companion Skyrim acceptance
+
+Use a disposable MO2 profile, disposable save, and the paired disposable CHIM endpoint and database. Keep ShARMAT off. Follow the [one-companion design](../superpowers/specs/2026-12-01-awww-chim-estrus-integration-design.md#first-test--one-companion) and [milestone plan](../superpowers/plans/2026-12-01-awww-chim-estrus-milestone-1.md).
+
+1. Check a fresh save and an alpha.1 upgrade. Verify registration and reload reset exactly once. With the send global absent, zero or fractional, check for zero Estrus native sampling and no Estrus HTTP traffic. With optional dependencies absent, verify ordinary Awww! still works.
+2. Verify the packaged server handler on the paired endpoint. Enable Estrus on its Plugin Page, then set the game global to exactly `1.0` for this run. Choose a managed companion whose stored name and full reference match. Use a known base set such as Tentacle01.
+3. Record the start, a verified scene sample and the directly attributable end. Test an empty startup scene, the first matched scene, a set mismatch and a reused thread slot. Confirm that a queued end cannot close a still-running encounter. Compare the observed count with OStim. Treat a sampled count as a lower bound when final count is unknown.
+4. Use an ordinary targeted CHIM turn during the scene and after it. Capture the actual request, selected actor and prompt evidence. Record played audio separately. Verify a single scoped history row, one completed memory and absence from an unrelated NPC prompt.
+5. Restore the paired checkpoint from before completion. Confirm the listener resets, old active state disappears and a retired close cannot write. Restore the completed checkpoint under a new token and confirm its aftermath reappears. Restore the pre-encounter checkpoint and confirm the aftermath disappears. Return the send global to `0.0`.
+
+Gameplay, startup and upgrade behavior, native zero-send, paired save restoration and played audio await the disposable Skyrim run. Public/default-on testing also requires the upstream unclaimed passive-event guard.
+
+## Scene descriptions in 0.1.0-dev.5
+
+The server uses the installed Estrus 0.2.5 scene names and OStim action definitions to describe a known encounter set and its last verified phase in the NPC prompt. The 247 inspected stage and variation definitions use the same three OStim actions throughout a mapped phase. Scenes labelled caught, bound, and stripped give the corresponding opening facts. Sustained phases, transitions, the climax animation, the ending, and the break-free animation stay distinct. Observed orgasm count and a confirmed escape-start flag remain independent. Exact animation movement and NPC speech await the Skyrim test.
+
+The Estrus namespace now stores the normalized full actor reference. Memory from dev.4 carries no verified reference and is ignored by the new prompt hook. The dev.5 server passed 186 PHP checks and the pinned HTTP probe against the extracted package. Replacing the reference on the same NPC row with a different stable reference or an FF reference hid both active and completed facts. The Awww! regression, settings, ESP, and archive checks passed. Both Estrus switches default to off.
+
+## In-world accounts in 0.1.0-dev.6
+
+The tentacle prompt identifies the Estrus plague in Skyrim. The machine prompt gives the NPC the account of stepping on a Dwemer pressure plate. These are authored explanations for the verified scene sets, with separate active and completed wording. The account stays within the affected NPC’s knowledge of the encounter. The prompt leaves the machine’s location and unobserved Reforged outcomes unspecified.
+
+The dev.6 server extracted from the package passed the pinned CHIM HTTP fixture. It rendered both accounts during and after encounters, including the transition from a tentacle aftermath to a machine encounter. The 194 PHP checks, 22 settings integration checks, original Awww! smoke test, ESP tests, and archive checks passed. The one-companion Skyrim dialogue run remains open.
+
+## Adversarial review fixes in 0.1.0-dev.7
+
+- The compiled listener uses the actor orgasm event with the actor and thread ID. A late sample preserves the identity needed by the teardown callback.
+- OStim’s thread-end event must contain the unique encounter tag and the actor. A matched close retires local state before sending its terminal event. The actor-only Estrus end can prompt a last owned-thread sample and a bounded recovery check without creating history on its own. When no verified escape animation was observed, the new listener omits the escape signal and the server stores it as unknown.
+- The current encounter takes precedence over recent aftermath. History describes the verified set and phase using plain language. The pressure-plate account stays in character prompts as in-world context.
+- Caprica, the Papyrus contract, ESP and archive checks, all 198 PHP checks, and the exact packaged server probe passed. The probe exercised a second active encounter during aftermath, a verified close with unknown escape, the new readable history, and the base Awww! smoke test.
+- In disposable Skyrim, run two consecutive NPC-only encounters for the same companion. Capture a climax near the end of the first, verify one close, and confirm the second binds. Also check manual stop ordering and a recycled OStim thread slot. Skyrim event delivery, one-companion dialogue, and paired save reloads remain open.
+
+## Duplicate-name guard in 0.1.0-dev.8
+
+- The shared NPC lookup counts up to two exact name matches before checking the managed profile. Intake and prompt rendering require exactly one row, followed by the full-reference check.
+- The disposable PostgreSQL fixture temporarily removed and restored CHIM's unique-name constraint. Before the fix, an unmanaged duplicate left the original prompt visible and a close changed memory and added history. The dev.8 package refused both managed and unmanaged duplicates. NPC memory and history stayed intact, and the unique actor resumed normal behavior after the fixture restored the constraint.
+- Caprica freshly compiled both scripts from the current worktree, including its existing listener and prompt updates. The ESP ships with the send global at 0.0. The full and game-only archives use the same game payload. The standalone .dwpkg matches the embedded server package and contains the same server files as the flat catalog.
+- The exact server files extracted from the standalone .dwpkg passed the pinned CHIM probe in DwemerAI4Skyrim3-test2. The original Awww! smoke, 22 settings integration checks, 207 PHP checks, Papyrus contract checks, two ESP checks, and the package test passed.
+- Full ZIP SHA-256 e2c129f70ce547434013f64e00dd10c4d3b55a15b299ca9b31ccbb8eed1712fa. Standalone .dwpkg SHA-256 e51d9c7d6721e8fdaba2353815faef137bda9401f2604a5145dcf0f7a64cb8ac.
+- The disposable Tentacle01 run remains the Skyrim acceptance check. The candidate defaults to off until the paired test.
+
+## Scene variation descriptions in 0.1.0-dev.9
+
+- The server retains the validated scene variation and describes mapped poses in the affected NPC's prompt and encounter history. Existing records that contain only a phase still render their phase description.
+- The exact server payload extracted from the dev.9 .dwpkg passed the pinned comm.php probe in DwemerAI4Skyrim3-test2. The probe verified variation-specific text, actor and playthrough scope, history, and the original Awww! smoke and settings checks.
+- All 220 PHP checks, both Papyrus source contracts, both ESP checks, and the archive suite passed. The full and game-only ZIPs carry the same dev.8 game binaries. The standalone .dwpkg matches the one embedded in the full ZIP and the server files in the flat catalog archive.
+- Full ZIP SHA-256 bb4370734423e9152921d3fbe3b63f9070c822ef3322143be7eaaa2834acc127. Standalone .dwpkg SHA-256 db09755f3865792b1b62740d33141aab51f9f64ada8ffbc5c764efbb26dfdc03.
+- Both Estrus switches default to off. Pose accuracy in Skyrim, one-companion dialogue, and paired save reloads still require the disposable gameplay test.
+
+## Ordinary Skyrim loads in 0.1.0-dev.10
+
+- With Auto Switch off or unset, dev.10 uses CHIM's accepted normal Skyrim load and the native legacy header. Active and aftermath prompt context belong to that load. A later load retires both windows and prevents an older packet from reopening or closing an encounter.
+- The disposable probe exercised the stock CHIM init handler, matching actor intake, the registered prompt callback, one actor-scoped history row, and an old close aimed at a fresh encounter. The full pinned probe passed against the worktree. The ordinary-load branch also passed against the exact files extracted from the dev.10 .dwpkg.
+- The 232 PHP checks, both Papyrus source contracts, both ESP checks, and the archive suite passed. Game binaries match dev.9 byte for byte.
+- Full ZIP SHA-256 8ad2ac173441c63608341c8b46ff1cc97f652de80c305d4695b26df14fef6087. Standalone .dwpkg SHA-256 2abcd43a23b85d7cf261c77435a09ce86cd74fe5d3707c384c62178f10834ca1.
+- Gameplay acceptance with an ordinary Skyrim save and FF actor pairing remain open. Both Estrus switches ship off.
+
+## Dynamically spawned companions in 0.1.0-dev.11
+
+Use the matching Awww! game and server packages. Any CHIM-managed companion with a unique managed profile and a matching full FF reference can participate. The game records an encounter mark on the affected actor using hidden factions in the existing Awww! ESP. On a direct dialogue turn, CHIM checks that its current responder carries that mark for the current game load. A missing, mismatched or late answer leaves the Estrus contribution empty. [CHIM command interface](https://github.com/Dwemer-Dynamics/CHIM/blob/7f5909b8c58171755dab4d25c3c3c6f83378e796/AIAgent/docs/CHIM/custom-plugins.md#L11-L15)
+
+FF encounter facts use the verified active or aftermath prompt in the current load. Stock CHIM routes later playback and reads its ordinary dialogue history by NPC name. A speaker change after prompt assembly can affect playback, and model dialogue can appear in that name-based history. [CHIM playback](https://github.com/Dwemer-Dynamics/CHIM/blob/7f5909b8c58171755dab4d25c3c3c6f83378e796/Plugin/SpeakManager.cpp#L1554-L1575) · [HerikaServer history](https://github.com/Dwemer-Dynamics/HerikaServer/blob/3b40f9abfb135e22b4abb578e98ac0270b778760/lib/eventlog_helper.php#L54-L72)
+
+1. With CHIM Auto Switch off, load an ordinary disposable save. Enable the server setting and the game send global. Confirm the test companion is managed and has a matching full FF reference.
+2. Run a known set on that companion. Ask them about it during the encounter and after it has ended. Confirm the current scene or aftermath is available on the directed turn. Check that the dialogue request streams one proof command and that the callback returns through the reserved passive handler. Repeat on a second independently spawned FF companion.
+3. Reload a save made earlier in the same session. Ask the same companion before starting another encounter. Verify that the old active and aftermath blocks are absent. Start a fresh encounter and verify the new facts appear.
+4. In the disposable profile, test a replacement if Skyrim reuses both name and full FF reference. Confirm the replacement receives no old Estrus contribution and can report its own new encounter. Record whether the runtime reused the reference and whether the hidden factions affected normal NPC behavior.
+
+The exact dev.11 server package passed the pinned disposable CHIM check. The fixture used two synthetic FF companions, streamed the command through stream.php and sent responses through comm.php. A close during proof switched the rendered prompt to aftermath. A replacement's different mark, a replayed or missing response, and an ordinary save reload withheld stale context. Both scripts compiled. All 243 PHP checks, the Papyrus source contracts, ESP tests, and archive tests passed. Skyrim runtime verification is pending.
+
+Full ZIP SHA-256 b958d15ef08181c72564daf4474fc41c0c10c8fdecf8b3d1f3ced29297923801. Standalone .dwpkg SHA-256 c631ece1f2b4d70f8a138822ece8d58de1473557f466304f907e715809817e82.

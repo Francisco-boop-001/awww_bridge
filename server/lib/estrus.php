@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/payload.php';
+require_once __DIR__ . '/estrus_proof.php';
 
 const AWWW_ESTRUS_EVENT = 'ext_passive_awww_estrus';
 const AWWW_ESTRUS_ACTIVE_SECONDS = 300;
@@ -61,11 +61,26 @@ function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
     $id = $event['encounter_id'] ?? null;
     $seq = $event['seq'] ?? null;
     $formid = $event['formid'] ?? null;
-    if (($event['v'] ?? null) !== 1 || !in_array($kind, ['start', 'sample', 'end'], true) ||
+    if (!in_array($kind, ['start', 'sample', 'end', 'proof'], true) ||
         !is_string($id) || preg_match('/\A([1-9][0-9]{0,9})-([1-9][0-9]{0,9})\z/', $id, $parts) !== 1 ||
         (int) $parts[1] > 2147483647 || (int) $parts[2] > 2147483647 ||
-        !is_int($seq) || $seq < 1 || $seq > 2147483647 || !awwwEstrusName($event['name'] ?? null) ||
+        !awwwEstrusName($event['name'] ?? null) ||
         !is_int($formid) || $formid === 0 || $formid < -2147483648 || $formid > 2147483647) {
+        return null;
+    }
+    $dynamic = $formid >= -16777216 && $formid < 0;
+    if (($event['v'] ?? null) !== ($dynamic ? 2 : 1)) {
+        return null;
+    }
+    if ($kind === 'proof') {
+        $challenge = $event['challenge'] ?? null;
+        if (!$dynamic || !is_string($challenge) || preg_match('/\A[0-9a-f]{32}\z/', $challenge) !== 1 ||
+            array_diff(array_keys($event), ['v', 'kind', 'encounter_id', 'name', 'formid', 'challenge']) !== []) {
+            return null;
+        }
+        return $event;
+    }
+    if (!is_int($seq) || $seq < 1 || $seq > 2147483647) {
         return null;
     }
     $allowedFacts = match ($kind) {
@@ -87,10 +102,28 @@ function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
     return $event;
 }
 
-function awwwEstrusScope(#[SensitiveParameter] array $row, #[SensitiveParameter] mixed $header, mixed $lease): ?array
-{
-    if (!is_resource($lease) || ($row['mode'] ?? null) !== 'true' ||
-        !is_string($header) || $header === '' || in_array($header, ['legacy', 'blocked'], true)) {
+function awwwEstrusScope(
+    #[SensitiveParameter] array $row,
+    #[SensitiveParameter] mixed $header,
+    mixed $lease,
+    mixed $requestTimestamp = null
+): ?array {
+    if (!is_resource($lease) || !is_string($header) || $header === '' || $header === 'blocked') {
+        return null;
+    }
+    if ($header === 'legacy') {
+        $initId = awwwEstrusTimestamp($row['init_id'] ?? null, 1);
+        $initTs = awwwEstrusTimestamp($row['init_ts'] ?? null, 1);
+        $requestTs = awwwEstrusTimestamp($requestTimestamp, 1);
+        if (!in_array($row['mode'] ?? null, [null, 'false'], true) ||
+            $initId === null || $initTs === null || $requestTs === null || $requestTs <= $initTs) {
+            return null;
+        }
+        // Ordinary CHIM prunes history on init. Keep both prompt windows inside this load.
+        $load = hash('sha256', "legacy:$initId:$initTs");
+        return ['character' => "legacy:$load", 'load' => $load, 'init_id' => $initId];
+    }
+    if (($row['mode'] ?? null) !== 'true') {
         return null;
     }
     $session = json_decode((string) ($row['session'] ?? ''), true, 4);
@@ -110,7 +143,7 @@ function awwwEstrusRef(mixed $refid): ?string
         return null;
     }
     $normalized = strtoupper($match[1]);
-    return awwwFormIdMatches((int) hexdec($normalized), $refid) ? $normalized : null;
+    return $normalized === '00000000' ? null : $normalized;
 }
 
 function awwwEstrusAdvance(
@@ -120,7 +153,8 @@ function awwwEstrusAdvance(
     int $now
 ): ?array {
     $actorRef = awwwEstrusRef(sprintf('%08X', $event['formid'] & 0xffffffff));
-    if ($actorRef === null) {
+    $dynamic = str_starts_with($actorRef ?? '', 'FF');
+    if ($actorRef === null || ($dynamic && ($event['v'] ?? null) !== 2) || $event['kind'] === 'proof') {
         return null;
     }
     $sameActor = ($previous['v'] ?? null) === 2 && ($previous['actor_ref'] ?? null) === $actorRef &&
@@ -138,6 +172,9 @@ function awwwEstrusAdvance(
             return null;
         }
         $cursor = ['load' => $scope['load'], 'nonce' => $event['nonce'], 'counter' => $event['counter']];
+        if ($dynamic) {
+            $completed = null;
+        }
         $active = ['id' => $event['encounter_id'], 'load' => $scope['load'], 'set' => $event['set'] ?? null];
     } elseif (($active['load'] ?? null) !== $scope['load'] || ($active['id'] ?? null) !== $event['encounter_id'] ||
         $event['seq'] <= ($active['seq'] ?? 0) || $event['gamets'] < ($active['gamets'] ?? 0)) {
@@ -161,7 +198,7 @@ function awwwEstrusAdvance(
     if ($kind === 'end') {
         $completed = $active;
         $completed['escape_started'] = $event['escape_started'] ?? null;
-        $completed['history_claimed'] = true;
+        $completed['history_claimed'] = !$dynamic;
         $active = null;
     }
     return ['v' => 2, 'actor_ref' => $actorRef, 'character' => $scope['character'],
@@ -381,31 +418,51 @@ function awwwEstrusFacts(array $state, bool $forPrompt = false, bool $active = f
     return $facts === [] ? '' : ' ' . implode(' ', $facts);
 }
 
-function awwwEstrusPrompt(
+function awwwEstrusPromptSnapshot(
     #[SensitiveParameter] array $state,
     array $scope,
     int $now,
     int $activeSeconds,
     int $aftermathSeconds,
     string $npcRef
-): string {
+): ?array {
     $actorRef = awwwEstrusRef($npcRef);
     if ($actorRef === null || ($state['v'] ?? null) !== 2 || ($state['actor_ref'] ?? null) !== $actorRef ||
         ($state['character'] ?? null) !== $scope['character']) {
+        return null;
+    }
+    $encounter = $state['active'] ?? null;
+    if (($encounter['load'] ?? null) === $scope['load'] && awwwEstrusFresh($encounter, $now, $activeSeconds)) {
+        return ['encounter' => $encounter, 'active' => true, 'ref' => $actorRef];
+    }
+    $encounter = $state['completed'] ?? null;
+    if (!awwwEstrusFresh($encounter, $now, $aftermathSeconds) ||
+        (str_starts_with($actorRef, 'FF') && ($encounter['load'] ?? null) !== $scope['load'])) {
+        return null;
+    }
+    return ['encounter' => $encounter, 'active' => false, 'ref' => $actorRef];
+}
+
+function awwwEstrusPrompt(
+    #[SensitiveParameter] array $state,
+    array $scope,
+    int $now,
+    int $activeSeconds,
+    int $aftermathSeconds,
+    string $npcRef,
+    ?string $actorMark = null
+): string {
+    $snapshot = awwwEstrusPromptSnapshot($state, $scope, $now, $activeSeconds, $aftermathSeconds, $npcRef);
+    if ($snapshot === null) {
         return '';
     }
-    $parts = [];
-    $active = $state['active'] ?? null;
-    $completed = $state['completed'] ?? null;
-    if (($active['load'] ?? null) === $scope['load'] && awwwEstrusFresh($active, $now, $activeSeconds)) {
-        $parts[] = awwwEstrusEncounterPrompt($active, true);
-    } elseif (awwwEstrusFresh($completed, $now, $aftermathSeconds)) {
-        $parts[] = awwwEstrusEncounterPrompt($completed, false);
+    $encounter = $snapshot['encounter'];
+    if (str_starts_with($snapshot['ref'], 'FF') &&
+        ($actorMark === null || $actorMark !== ($encounter['id'] ?? null))) {
+        return '';
     }
-    if ($parts !== []) {
-        $parts[] = 'You do not know who conjured or triggered this unless you witnessed it yourself. React in character to what is physically happening to you.';
-    }
-    return implode("\n", $parts);
+    return awwwEstrusEncounterPrompt($encounter, $snapshot['active']) . "\n" .
+        'You do not know who conjured or triggered this unless you witnessed it yourself. React in character to what is physically happening to you.';
 }
 
 function awwwEstrusFresh(mixed $state, int $now, int $seconds): bool
@@ -414,12 +471,25 @@ function awwwEstrusFresh(mixed $state, int $now, int $seconds): bool
     return is_int($stamp) && $stamp <= $now && $now - $stamp < $seconds;
 }
 
-function awwwEstrusCurrentScope(object $db): ?array
+function awwwEstrusCurrentScope(object $db, mixed $requestTs = null): ?array
 {
     $lease = $GLOBALS['ptr_runtime_lease'] ?? null;
     $header = $_SERVER['HTTP_X_CHIM_PLAYTHROUGH'] ?? null;
     if (!is_resource($lease) || !is_string($header) || $header === '') {
         return null;
+    }
+    if ($header === 'legacy') {
+        $row = $db->fetchOne(<<<'SQL'
+            WITH latest_init AS (
+                SELECT rowid::text AS id, ts::text AS stamp
+                FROM public.eventlog WHERE type = 'init' ORDER BY rowid DESC LIMIT 1
+            )
+            SELECT
+                (SELECT value FROM chim_meta.settings WHERE key = 'PLAYTHROUGH_AUTO_SWITCH') AS mode,
+                (SELECT id FROM latest_init) AS init_id,
+                (SELECT stamp FROM latest_init) AS init_ts
+            SQL);
+        return awwwEstrusScope($row, $header, $lease, $requestTs);
     }
     $row = $db->fetchOne(<<<'SQL'
         SELECT
@@ -455,7 +525,8 @@ function awwwEstrusDecodeState(?string $state): array
 function awwwEstrusCommit(
     object $db,
     #[SensitiveParameter] array $npc,
-    #[SensitiveParameter] array $next
+    #[SensitiveParameter] array $next,
+    ?int $initId = null
 ): ?string {
     $row = $db->fetchOne(<<<'SQL'
         WITH changed AS (
@@ -463,10 +534,14 @@ function awwwEstrusCommit(
             SET plugin_extended_data = jsonb_set(COALESCE(plugin_extended_data, '{}'::jsonb), '{awww_estrus}', $1::jsonb)
             WHERE id = $2 AND npc_name = $3 AND refid = $4
                 AND (plugin_extended_data -> 'awww_estrus') IS NOT DISTINCT FROM $5::jsonb
+                AND ($6::bigint IS NULL OR (
+                    $6::bigint = (SELECT rowid FROM public.eventlog WHERE type = 'init' ORDER BY rowid DESC LIMIT 1)
+                    AND COALESCE((SELECT value FROM chim_meta.settings WHERE key = 'PLAYTHROUGH_AUTO_SWITCH'), 'false') = 'false'
+                ))
             RETURNING id
         )
         SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'applied' ELSE 'conflict' END AS outcome
-        SQL, [json_encode($next, JSON_THROW_ON_ERROR), $npc['id'], $npc['npc_name'], $npc['refid'], $npc['state']]);
+        SQL, [json_encode($next, JSON_THROW_ON_ERROR), $npc['id'], $npc['npc_name'], $npc['refid'], $npc['state'], $initId]);
     return $row['outcome'] ?? null;
 }
 
@@ -491,22 +566,31 @@ function awwwEstrusHandle(
     int $now,
     Closure $writeHistory
 ): void {
+    $actorRef = sprintf('%08X', $event['formid'] & 0xffffffff);
+    if ($event['kind'] === 'proof') {
+        awwwEstrusAcceptProof($event['challenge'], $event['name'], $actorRef, $scope, $event['encounter_id']);
+        return;
+    }
     for ($attempt = 0; $attempt < 2; $attempt++) {
         $npc = awwwEstrusNpc($db, $event['name']);
-        if (($npc['npc_name'] ?? null) !== $event['name'] || !awwwFormIdMatches($event['formid'], $npc['refid'] ?? null)) {
+        if (($npc['npc_name'] ?? null) !== $event['name'] || awwwEstrusRef($npc['refid'] ?? null) !== $actorRef) {
             return;
         }
         $next = awwwEstrusAdvance(awwwEstrusDecodeState($npc['state']), $scope, $event, $now);
         if ($next === null) {
             return;
         }
-        $outcome = awwwEstrusCommit($db, $npc, $next);
+        $initId = $scope['init_id'] ?? null;
+        $outcome = awwwEstrusCommit($db, $npc, $next, $initId);
         if ($outcome === 'conflict') {
             continue;
         }
         if ($outcome !== 'applied') {
             error_log('awww_bridge estrus_write_unconfirmed');
-        } elseif ($event['kind'] === 'end') {
+        } elseif ($event['kind'] === 'end' && !str_starts_with($actorRef, 'FF')) {
+            if ($initId !== null && awwwEstrusCurrentScope($db, (string) $event['ts']) !== $scope) {
+                return;
+            }
             $name = $npc['npc_name'];
             $sentence = awwwEstrusHistory($name, $next['completed']);
             try {

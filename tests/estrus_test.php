@@ -60,6 +60,83 @@ check(awwwEstrusScope($sessionRow, str_repeat('b', 32), $lease) === null, 'rejec
 check(awwwEstrusScope(array_replace($sessionRow, ['mode' => 'false']), $token, $lease) === null, 'require Auto Switch');
 check(awwwEstrusScope(array_replace($sessionRow, ['session' => null]), $token, $lease) === null, 'require server session');
 check(awwwEstrusScope(array_replace($sessionRow, ['character' => str_repeat('d', 32)]), $token, $lease) === null, 'reject wrong character');
+
+$ffWire = ['v' => 2, 'formid' => 0xff001749 - 0x100000000, 'set' => 'tentacle01'];
+$ffStart = awwwEstrusParse(estrusFixture('start', 1, $ffWire));
+check($ffStart !== null, 'an FF encounter has its own marker-bearing wire version');
+check(awwwEstrusParse(estrusFixture('start', 1, array_replace($ffWire, ['v' => 1]))) === null,
+    'v1 cannot admit an unmarked FF reference');
+if ($ffStart !== null) {
+    $ffActive = awwwEstrusAdvance([], $scope, $ffStart, 100) ?? [];
+    $matchMarker = '71-1';
+    $otherMarker = '71-2';
+    check(awwwEstrusPrompt($ffActive, $scope, 101, 10, 20, '0xff001749', $matchMarker) !== '',
+        'an FF responder with the encounter mark can see active context');
+    check(awwwEstrusPrompt($ffActive, $scope, 101, 10, 20, 'FF001749') === '' &&
+        awwwEstrusPrompt($ffActive, $scope, 101, 10, 20, 'FF001749', $otherMarker) === '' &&
+        awwwEstrusPrompt($ffActive, $scope, 101, 10, 20, 'FF001750', $matchMarker) === '',
+        'missing or different mark or full reference withholds FF context');
+    $ffEnd = awwwEstrusParse(estrusFixture('end', 2, ['v' => 2, 'formid' => $ffWire['formid']]));
+    $ffDone = awwwEstrusAdvance($ffActive, $scope, $ffEnd, 102) ?? [];
+    check(str_contains(awwwEstrusPrompt($ffDone, $scope, 103, 10, 20, 'FF001749', $matchMarker), 'The encounter has ended'),
+        'the verified FF responder can see its aftermath inside the load');
+    $newLoad = array_replace($scope, ['load' => str_repeat('b', 64)]);
+    check(awwwEstrusPrompt($ffDone, $newLoad, 103, 10, 20, 'FF001749', $matchMarker) === '',
+        'a new load hides even proved FF aftermath');
+    $ffNew = awwwEstrusParse(estrusFixture('start', 1, array_replace($ffWire, ['encounter_id' => '71-2'])));
+    $ffReplacement = awwwEstrusAdvance($ffDone, $scope, $ffNew, 104) ?? [];
+    check(($ffReplacement['completed'] ?? null) === null &&
+        awwwEstrusPrompt($ffReplacement, $scope, 115, 10, 20, 'FF001749', $matchMarker) === '',
+        'a new encounter on a recycled FF reference discards older aftermath');
+}
+$ffProof = ['v' => 2, 'kind' => 'proof', 'encounter_id' => '71-1', 'challenge' => str_repeat('b', 32),
+    'name' => 'Estrus Companion', 'formid' => $ffWire['formid']];
+$ffRequest = estrusFixture('start', 1);
+$ffRequest[3] = json_encode($ffProof, JSON_THROW_ON_ERROR);
+check((awwwEstrusParse($ffRequest)['challenge'] ?? null) === $ffProof['challenge'], 'FF proof has a valid one-turn challenge');
+$ffRequest[3] = json_encode(array_replace($ffProof, ['challenge' => str_repeat('z', 32)]), JSON_THROW_ON_ERROR);
+check(awwwEstrusParse($ffRequest) === null, 'malformed FF challenges are refused');
+$ffRequest[3] = json_encode(array_replace($ffProof, ['formid' => 0xA2C94]), JSON_THROW_ON_ERROR);
+check(awwwEstrusParse($ffRequest) === null, 'stable reference cannot submit an FF proof');
+$ffRequest[3] = json_encode($ffProof + ['count' => 1], JSON_THROW_ON_ERROR);
+check(awwwEstrusParse($ffRequest) === null, 'proof cannot carry encounter updates');
+
+// Ordinary CHIM initializes a load even when automatic playthrough switching is off.
+$legacyRow = ['mode' => null, 'init_id' => '81', 'init_ts' => '1709999999999'];
+$legacy = awwwEstrusScope($legacyRow, 'legacy', $lease, '1710000000000');
+check($legacy !== null, 'ordinary Skyrim load works with Auto Switch unset');
+check(awwwEstrusScope(array_replace($legacyRow, ['mode' => 'false']), 'legacy', $lease, '1710000000000') === $legacy,
+    'explicitly disabled Auto Switch uses the same ordinary load');
+check(awwwEstrusScope($legacyRow, 'legacy', $lease, '1709999999999') === null,
+    'ordinary load refuses packets stamped at or before its initialization');
+check(awwwEstrusScope(array_replace($legacyRow, ['init_id' => null]), 'legacy', $lease, '1710000000000') === null,
+    'ordinary mode requires an accepted native game load');
+foreach (['', 'blocked', $token] as $wrongHeader) {
+    check(awwwEstrusScope($legacyRow, $wrongHeader, $lease, '1710000000000') === null,
+        'only the native legacy header admits an ordinary load');
+}
+check(awwwEstrusScope(array_replace($legacyRow, ['mode' => 'true']), 'legacy', $lease, '1710000000000') === null,
+    'Auto Switch still requires an accepted playthrough session');
+
+$nextLegacy = awwwEstrusScope(
+    array_replace($legacyRow, ['init_id' => '82', 'init_ts' => '1710000000001']),
+    'legacy',
+    $lease,
+    '1710000000002'
+);
+check($legacy !== null && $nextLegacy !== null && $legacy['load'] !== $nextLegacy['load'],
+    'a subsequent ordinary Skyrim load has its own scope');
+if ($legacy !== null && $nextLegacy !== null) {
+    $legacyActive = awwwEstrusAdvance([], $legacy, $start, 100);
+    $legacyClosed = awwwEstrusAdvance($legacyActive, $legacy, $close, 101);
+    check(awwwEstrusPrompt($legacyClosed, $legacy, 101, 10, 20, '000A2C94') !== '',
+        'ordinary gameplay receives the same actor-scoped aftermath in the current load');
+    check(awwwEstrusPrompt($legacyActive, $nextLegacy, 101, 10, 20, '000A2C94') === '' &&
+        awwwEstrusPrompt($legacyClosed, $nextLegacy, 101, 10, 20, '000A2C94') === '',
+        'ordinary reload hides both active and completed prompt state from the retired load');
+    check(awwwEstrusAdvance($legacyActive, $nextLegacy, $close, 101) === null,
+        'orphan close cannot write after an ordinary reload');
+}
 fclose($lease);
 
 check(awwwEstrusAdvance([], $scope, $sample, 100) === null, 'sample requires start');

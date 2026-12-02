@@ -29,7 +29,8 @@ try {
                 return '';
             }
             $db = $GLOBALS['db'];
-            $scope = awwwEstrusCurrentScope($db);
+            $request = $context['game_request'] ?? [];
+            $scope = awwwEstrusCurrentScope($db, $request[1] ?? null);
             if ($scope === null) {
                 return '';
             }
@@ -37,14 +38,30 @@ try {
             if (($npc['npc_name'] ?? null) !== $name || !is_string($npc['refid'] ?? null)) {
                 return '';
             }
-            return awwwEstrusPrompt(
-                awwwEstrusDecodeState($npc['state']),
-                $scope,
-                time(),
-                awwwEstrusDuration('active', AWWW_ESTRUS_ACTIVE_SECONDS),
-                awwwEstrusDuration('aftermath', AWWW_ESTRUS_AFTERMATH_SECONDS),
-                $npc['refid']
-            );
+            $state = awwwEstrusDecodeState($npc['state']);
+            $activeSeconds = awwwEstrusDuration('active', AWWW_ESTRUS_ACTIVE_SECONDS);
+            $aftermathSeconds = awwwEstrusDuration('aftermath', AWWW_ESTRUS_AFTERMATH_SECONDS);
+            $actorMark = null;
+            $ref = awwwEstrusRef($npc['refid']);
+            if (str_starts_with($ref ?? '', 'FF')) {
+                if (!in_array($request[0] ?? null, ['inputtext', 'inputtext_s'], true) ||
+                    ($_GET['profile'] ?? null) !== md5($name)) {
+                    return '';
+                }
+                $snapshot = awwwEstrusPromptSnapshot($state, $scope, time(), $activeSeconds, $aftermathSeconds, $ref);
+                $actorMark = $snapshot['encounter']['id'] ?? null;
+                if (!is_string($actorMark) || !awwwEstrusRequestProof($name, $ref, $scope, $actorMark) ||
+                    awwwEstrusCurrentScope($db, $request[1] ?? null) !== $scope) {
+                    return '';
+                }
+                $current = awwwEstrusNpc($db, $name);
+                if (($current['id'] ?? null) !== $npc['id'] || awwwEstrusRef($current['refid'] ?? null) !== $ref) {
+                    return '';
+                }
+                // The encounter can advance or close while CHIM confirms the actor.
+                $state = awwwEstrusDecodeState($current['state'] ?? null);
+            }
+            return awwwEstrusPrompt($state, $scope, time(), $activeSeconds, $aftermathSeconds, $npc['refid'], $actorMark);
         } catch (Throwable) {
             return '';
         }

@@ -12,7 +12,7 @@ function Assert-Bridge([bool]$Condition, [string]$Label) {
 function Get-PapyrusBody([string]$Kind, [string]$Name) {
     $block = [regex]::Match(
         $source,
-        "(?ims)^[ \t]*(?:\w+[ \t]+)?$Kind[ \t]+$Name\([^\r\n]*\)\r?\n(?<body>.*?)^[ \t]*End$Kind\b"
+        "(?ims)^[ \t]*(?:\w+[ \t]+)?$Kind[ \t]+$Name\([^\r\n]*\)(?:[ \t]+Global)?\r?\n(?<body>.*?)^[ \t]*End$Kind\b"
     )
     Assert-Bridge $block.Success "Missing $Kind $Name"
     return $block.Groups['body'].Value
@@ -82,8 +82,9 @@ foreach ($event in 'OnEstrusStarted', 'OnEstrusEnded', 'OnThreadSceneChanged', '
     $body = Get-PapyrusBody 'Event' $event
     Assert-Bridge ($body -match '^\s*If !CanSend\(\)') "$event must check the enable gate first"
 }
-$nativeCalls = [regex]::Matches($source, '\bAIAgentFunctions\.(\w+)\s*\(')
-Assert-Bridge ($nativeCalls.Count -eq 1 -and $nativeCalls[0].Groups[1].Value -ieq 'logMessage') 'Estrus must use only the passive log native'
+$nativeCalls = @([regex]::Matches($source, '\bAIAgentFunctions\.(\w+)\s*\(') |
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+Assert-Bridge (($nativeCalls -join ',') -ieq 'getAgentByName,logMessage') 'Estrus resolves the managed actor and only sends passive events'
 Assert-Bridge ($source -match '"ext_passive_awww_estrus"') 'Estrus passive event type is missing'
 Assert-Bridge ($init -match 'RegisterForModEvent\("ostim_actor_orgasm",\s*"OnOrgasm"\)') 'Use the orgasm event emitted for NPC-only threads'
 Assert-Bridge ($init -notmatch '(?m)^\s*RegisterForModEvent\("ostim_orgasm"') 'The thread-0 orgasm event cannot drive NPC sampling'
@@ -107,4 +108,16 @@ $finish = Get-PapyrusBody 'Function' 'CloseVerifiedEncounter'
 Assert-Bridge ($finish -match '(?s)ClearEncounter\(\).*SendPacket\(') 'Retire the encounter before sending its single terminal packet'
 $sample = Get-PapyrusBody 'Function' 'SampleThread'
 Assert-Bridge ($sample -match '(?is)If !OwnsThread\(\)\s+Return\s+EndIf') 'A late sample must preserve the identity used by the queued teardown'
+$dispatch = Get-PapyrusBody 'Function' 'DispatchExternalCommand'
+Assert-Bridge ($dispatch -match 'ExtCmdAwwwEstrusListener_Proof' -and
+    $dispatch -match 'AIAgentFunctions\.getAgentByName\(npcName\)' -and
+    $dispatch -match 'ReadActorMark\(responder\)' -and $dispatch -match 'SendPassive\(') 'CHIM proof must read the mark from its resolved actor'
+Assert-Bridge ($actorStart -match 'AIAgentFunctions\.getAgentByName\(name\)\s*!=\s*who' -and
+    $actorStart -match 'WriteActorMark\(who\)') 'FF starts must mark the exact actor bound by the listener'
+$marker = Get-PapyrusBody 'Function' 'WriteActorMark'
+Assert-Bridge ($marker -match '(?s)RemoveFromFaction\(lastRank\).*WriteMarkerNumber\(who.*ReadActorMark\(who\) == encounter') 'Invalidate old marks during an update and confirm the new mark'
+$reader = Get-PapyrusBody 'Function' 'ReadActorMark'
+Assert-Bridge ($reader -match 'nonce\s*!=\s*loadNonce' -and $dispatch -match 'listener\.ReadActorMark\(responder\)') 'A saved mark must match the listener nonce for this game load'
+$packet = Get-PapyrusBody 'Function' 'BuildPacket'
+Assert-Bridge ($packet -match '(?s)IsDynamicRef\(formId\).*ReadActorMark\(targetActor\) != encounter.*version = 2') 'Send an FF update only from the actor holding its exact mark'
 'PASS: Papyrus Estrus listener source contract'

@@ -10,11 +10,11 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-dev.9"
+VERSION = "0.1.0-dev.11"
 SERVER_FILES = {
     "manifest.json", "preprocessing.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php", "lib/estrus.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php",
 }
 
 
@@ -24,7 +24,10 @@ def pex_string(value):
 
 PEX_HEADER = b"\xfa\x57\xc0\xde\x03\x02\x00\x01" + bytes(8)
 PEX_SYMBOLS = (b"AwwwCHIMBridge", b"AIAgentFunctions", b"logMessage")
-ESTRUS_SYMBOLS = (b"AwwwEstrusListener", b"AIAgentFunctions", b"logMessage", b"ext_passive_awww_estrus")
+ESTRUS_SYMBOLS = (
+    b"AwwwEstrusListener", b"AIAgentFunctions", b"logMessage", b"ext_passive_awww_estrus",
+    b"DispatchExternalCommand", b"getAgentByName",
+)
 PEX_TAIL = b"\0\0\0\0\0"
 
 
