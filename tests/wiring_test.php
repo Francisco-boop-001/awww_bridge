@@ -14,7 +14,7 @@ check(preg_match('/\b(?:echo|print|var_dump)\b/', $preprocessing) === 0, 'prepro
 check(str_contains($context, "chimRegisterPromptInjection('character_bottom', 'awww_bridge_memory'"), 'context registers NPC memory');
 check(preg_match('/\btry\s*\{.*?\}\s*catch\s*\(Throwable\b/s', $context) === 1, 'context traps failures');
 check(is_array($manifest) && ($manifest['name'] ?? '') === 'awww_bridge' &&
-    ($manifest['version'] ?? '') === '0.1.0-dev.13' && ($manifest['schema_version'] ?? null) === 2 &&
+    ($manifest['version'] ?? '') === '0.1.0-dev.14' && ($manifest['schema_version'] ?? null) === 2 &&
     ($manifest['git_repo'] ?? '') === 'Francisco-boop-001/awww_bridge' &&
     ($manifest['config_url'] ?? '') === '../ext/awww_bridge/index.php' &&
     is_string($manifest['description'] ?? null) && trim($manifest['description']) !== '', 'inner manifest fields');

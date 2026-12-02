@@ -13,9 +13,9 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "awww_bridge"
 SERVER_FILES = (
-    "manifest.json", "preprocessing.php", "context_pre.php", "index.php",
+    "manifest.json", "preprocessing.php", "prerequest.php", "prompts.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php",
 )
 
 

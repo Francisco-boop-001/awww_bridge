@@ -185,7 +185,8 @@ function awwwEstrusAdvance(
         if ($dynamic) {
             $completed = null;
         }
-        $active = ['id' => $event['encounter_id'], 'load' => $scope['load'], 'set' => $event['set'] ?? null];
+        $active = ['id' => $event['encounter_id'], 'load' => $scope['load'], 'set' => $event['set'] ?? null,
+            'started_ts' => $event['ts']];
     } elseif (($active['load'] ?? null) !== $scope['load'] || ($active['id'] ?? null) !== $event['encounter_id'] ||
         $event['seq'] <= ($active['seq'] ?? 0) || $event['gamets'] < ($active['gamets'] ?? 0)) {
         return null;
@@ -197,7 +198,12 @@ function awwwEstrusAdvance(
         if ($scene !== null) {
             $active['stage'] = $scene[1];
         }
-        if (isset($event['count']) && isset($active['set'])) {
+        if (isset($event['count'], $active['set'])) {
+            if ($event['count'] > ($active['count'] ?? 0)) {
+                $active['previous_count_ts'] = $active['count_ts'] ?? null;
+                $active['count_at'] = $now;
+                $active['count_ts'] = $event['ts'];
+            }
             $active['count'] = max($active['count'] ?? 0, $event['count']);
         }
     }
@@ -471,8 +477,12 @@ function awwwEstrusPrompt(
         ($actorMark === null || $actorMark !== ($encounter['id'] ?? null))) {
         return '';
     }
+    $reaction = $snapshot['active'] && ($encounter['count'] ?? 0) > 0
+        ? ' Any involuntary cry goes into the air and has no addressee. Reply normally if someone speaks to you.'
+        : '';
     return awwwEstrusEncounterPrompt($encounter, $snapshot['active']) . "\n" .
-        'You do not know who conjured or triggered this unless you witnessed it yourself. React in character to what is physically happening to you.';
+        'You do not know who conjured or triggered this unless you witnessed it yourself. React in character to what is physically happening to you.' .
+        $reaction;
 }
 
 function awwwEstrusFresh(mixed $state, int $now, int $seconds): bool
@@ -588,17 +598,23 @@ function awwwEstrusCommit(
     return $row['outcome'] ?? null;
 }
 
+function awwwEstrusSource(mixed $set): ?string
+{
+    return match ($set) {
+        'tentacle01', 'tentacle02' => 'conjured tentacles',
+        'machine01', 'machine02' => 'a Dwemer contraption',
+        'etc01', 'etc02' => 'a monstrous creature',
+        'etc07' => 'a monstrous creature on a bedroll',
+        'etc08' => 'a monstrous creature on a bed',
+        'etc09' => 'a living ooze',
+        default => null,
+    };
+}
+
 function awwwEstrusHistory(string $name, array $state): string
 {
-    $kind = match ($state['set'] ?? null) {
-        'tentacle01', 'tentacle02' => ' with conjured tentacles',
-        'machine01', 'machine02' => ' with a Dwemer contraption',
-        'etc01', 'etc02' => ' with a monstrous creature',
-        'etc07' => ' with a monstrous creature on a bedroll',
-        'etc08' => ' with a monstrous creature on a bed',
-        'etc09' => ' with a living ooze',
-        default => '',
-    };
+    $source = awwwEstrusSource($state['set'] ?? null);
+    $kind = $source === null ? '' : " with $source";
     return $name . "'s encounter" . $kind . ' ended.' . awwwEstrusFacts($state, false, false);
 }
 

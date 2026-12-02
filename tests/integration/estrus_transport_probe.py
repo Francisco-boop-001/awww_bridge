@@ -133,12 +133,27 @@ class Probe:
         code = code.replace(autofill, f"            if (!({flag}) && !empty($GLOBALS['AUTOFILL_CUSTOM_PROFILES'])) {{", 1)
         anchor = "$latestDiaryContext = function_exists('chimBuildLatestDiaryContextBlock')"
         assert code.count(anchor) == 1
-        capture = r"""if (""" + flag + r""") {
+        capture = r"""if (""" + flag + r""" && ($_GET['awww_fixture_cry'] ?? '') !== '1') {
     echo 'AWWW_PROMPT=' . json_encode($characterBottomInjections, JSON_THROW_ON_ERROR) . "\n";
     return;
 }
 """
         main.write_text(code.replace(anchor, capture + anchor, 1))
+        self.instrument("main.php", 'requireFilesRecursively(__DIR__.DIRECTORY_SEPARATOR."ext".DIRECTORY_SEPARATOR,"context.php");',
+                        r"""if (($_GET['awww_fixture_cry'] ?? '') === '1') {
+        $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
+        $line = isset($TRANSFORMER_FUNCTION) ? $TRANSFORMER_FUNCTION('Ah!') : 'Ah!';
+        echo 'AWWW_CRY=' . json_encode([
+            'event' => $gameRequest[0],
+            'actor' => $GLOBALS['HERIKA_NAME'],
+            'data' => $gameRequest[3],
+            'cue' => $request,
+            'listener' => $GLOBALS['SCRIPTLINE_LISTENER'],
+            'speech' => $line,
+            'sharmat_fallback' => isset($GLOBALS['AWWW_FIXTURE_SHARMAT_FALLBACK']),
+        ], JSON_THROW_ON_ERROR) . "\n";
+        return;
+    }""")
         run("mount", "--bind", self.site, DOCUMENT_ROOT / "HerikaServer")
         self.bound = True
         env = dict(os.environ, AWWW_PROBE="1", AWWW_TRACE=str(self.trace), PHPUNIT_TEST="1", PHP_CLI_SERVER_WORKERS="4")
@@ -392,6 +407,7 @@ class Probe:
         self.ordinary_load_estrus()
         self.ordinary_load_without_settings()
         self.dynamic_companions()
+        self.sharmat_outcries()
         print("PASS candidate: real comm.php, scoped prompts and history, races, CAS outcomes, and settings", flush=True)
 
     def reject_duplicate_names(self, close):
@@ -654,6 +670,114 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
 
         print("PASS dynamic companions: real CHIM dialogue and passive proof for two FF actors, replacement, replay, and reload",
               flush=True)
+
+    def sharmat_outcries(self):
+        sharmat = self.site / "ext/aiagent_nsfw"
+        sharmat.mkdir()
+        (sharmat / "prerequest.php").write_text("""<?php
+        if (in_array($gameRequest[0] ?? '', ['ext_nsfw_orgasm', 'ext_nsfw_npc_orgasm'], true)) {
+            $GLOBALS['AWWW_FIXTURE_SHARMAT_FALLBACK'] = true;
+        }
+        function _getNsfwSetting($key, $default) {
+            return $key === 'NSFW_SCENE_SPEAK_ON_ORGASM' && file_exists(getenv('AWWW_TRACE') . '/mute-outcry')
+                ? false : $default;
+        }
+        """)
+        actor = "Estrus Cry Fixture"
+        scene = "Estrus_Tentacle02_S43"
+        self.set_session(False, TOKEN)
+        assert self.send(1400, "legacy", "3.5.1", event="init")[0] == 200
+        self.sql("""
+            INSERT INTO public.general_settings (id,value)
+            VALUES ('awww_bridge_estrus_enabled','true')
+            ON CONFLICT (id) DO UPDATE SET value=EXCLUDED.value
+        """)
+        self.sql(f"""
+            INSERT INTO public.core_npc_master (npc_name, refid, md5, profile_id)
+            SELECT '{actor}', '00077BC1', md5('{actor}'), id
+            FROM public.core_profiles ORDER BY id LIMIT 1
+        """)
+
+        def sample(kind, seq, **facts):
+            payload = json.dumps(dict(v=1, kind=kind, name=actor, formid=0x77BC1,
+                                      encounter_id="74-1", seq=seq) | facts, separators=(",", ":"))
+            assert self.send(1401, "legacy", payload) == (200, CLOSE)
+
+        def trigger(scene_id=scene, event="ext_nsfw_npc_orgasm", *, name=actor, stamp=None, answer=None):
+            if stamp is None:
+                self.stamp += 1
+                stamp = self.stamp
+            payload = (f"{name}^^{scene_id}^" if event == "ext_nsfw_npc_orgasm"
+                       else f"{name}/{scene_id}/0/")
+            data = base64.b64encode(
+                f"{event}|{stamp}|1401|(Context location: A ruin) Hawke:{payload}".encode()
+            ).decode()
+            query = urlencode(dict(DATA=data, profile=md5(name.encode()).hexdigest(),
+                                   awww_fixture_prompt=1, awww_fixture_cry=1))
+            request = Request(f"http://127.0.0.1:8081/HerikaServer/stream.php?{query}",
+                              headers={"X-CHIM-Playthrough": "legacy"})
+            proof_line = re.escape(name.encode()) + rb"\|command\|ExtCmdAwwwEstrusListener_Proof@([a-f0-9]{32})\r\n"
+            with urlopen(request, timeout=25) as response:
+                assert response.code == 200
+                while line := response.readline():
+                    if match := re.fullmatch(proof_line, line):
+                        assert answer is not None, "unexpected actor proof request"
+                        assert self.send(1401, "legacy", answer(match[1].decode())) == (200, CLOSE)
+                    elif line.strip() == CLOSE:
+                        return None
+                    elif line.startswith(b"AWWW_CRY="):
+                        return json.loads(line.removeprefix(b"AWWW_CRY="))
+            raise AssertionError("Missing outcry fixture receipt")
+
+        sample("start", 1, set="Tentacle02")
+        sample("sample", 2, scene=scene, count=1)
+        assert self.sql(f"""
+            SELECT plugin_extended_data->'awww_estrus'->'active'->>'count'
+            FROM public.core_npc_master WHERE npc_name='{actor}'
+        """) == "1", "fixture must enable Awww! and store the verified count"
+        first_stamp = self.stamp + 1
+        result = trigger()
+        assert result and result["event"] == "ext_awww_estrus_cry" and not result["sharmat_fallback"], result
+        assert result["actor"] == actor and "tentacles" in result["cue"]
+        assert "no addressee" in result["cue"] and "Hawke" not in result["cue"] + result["data"]
+        assert result["listener"] == "" and result["speech"] == "Ah!", "clear even a model-supplied player listener"
+        assert trigger() is None, "duplicate ShARMAT callback must not generate a second outcry"
+        delayed_duplicate = first_stamp + 33_000_000
+        self.stamp += 2_000_000_000
+        sample("sample", 3, scene=scene, count=2)
+        assert trigger(stamp=first_stamp) is None, "a replay of the first callback cannot claim the next count"
+        assert trigger(stamp=delayed_duplicate) is None, "a delayed legacy callback belongs to the closer previous count"
+        assert trigger("Estrus_Machine01_S43") is None, "a cue requires the verified encounter set"
+        muted = self.trace / "mute-outcry"
+        muted.touch()
+        try:
+            assert trigger() is None, "ShARMAT's Respond to Orgasms setting still applies"
+        finally:
+            muted.unlink()
+        assert trigger(event="ext_nsfw_orgasm")["event"] == "ext_awww_estrus_cry"
+        ordinary = trigger("Ordinary_OStim_Scene")
+        assert ordinary and ordinary["event"] == "ext_nsfw_npc_orgasm" and ordinary["sharmat_fallback"]
+        assert ordinary["listener"] == "Hawke", "ordinary model listener passes through"
+        ff = "Estrus Dynamic Outcry"
+        self.sql(f'''
+            INSERT INTO public.core_npc_master (npc_name, refid, md5, profile_id)
+            SELECT '{ff}', 'FF007123', md5('{ff}'), id
+            FROM public.core_profiles ORDER BY id LIMIT 1
+        ''')
+        machine = "Estrus_Machine01_S43"
+
+        def ff_packet(kind, mark="75-1", **facts):
+            return json.dumps(dict(v=2, kind=kind, name=ff, formid=-16748253,
+                                   encounter_id=mark) | facts, separators=(",", ":"))
+
+        assert self.send(1401, "legacy", ff_packet("start", seq=1, set="Machine01")) == (200, CLOSE)
+        assert self.send(1401, "legacy", ff_packet("sample", seq=2, scene=machine, count=1)) == (200, CLOSE)
+        assert trigger(machine, name=ff, answer=lambda token: ff_packet("proof", "75-2", challenge=token)) is None
+        verified = trigger(machine, name=ff, answer=lambda token: ff_packet("proof", challenge=token))
+        assert verified and verified["actor"] == ff and "Dwemer contraption" in verified["cue"], verified
+        assert "no addressee" in verified["cue"] and "Hawke" not in verified["cue"] + verified["data"]
+        assert trigger(machine, name=ff) is None, "an already claimed count needs no new actor proof"
+        print("PASS ShARMAT compatibility: verified speaker, unaddressed cue, replay and mute checks, ordinary OStim", flush=True)
 
     def race(self, *payloads):
         first_stamp = self.stamp + 1

@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current local candidate is 0.1.0-dev.13.
+The current local candidate is 0.1.0-dev.14.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -108,3 +108,14 @@ The game archives carry the verified dev.11 ESP, SEQ, and Papyrus bytecode. Use 
 The server accepts the case used by Skyrim for the Estrus transport marker, event kind, set, scene, and proof challenge. It preserves the actor name and verifies the same identity, load, sequence, and payload rules.
 
 The exact packaged server accepted one recorded Skyrim start and two recorded samples through pinned CHIM comm.php. A directed companion turn rendered active context after a simulated Skyrim proof reply. A separate simulated close stored aftermath. The full disposable transport probe passed, including ordinary loads with and without the optional settings schema, two FF actors, replacement, and reload. All 249 PHP checks and the ESP and packaging suites passed. The Skyrim binaries match dev.12 byte for byte. A fresh in-game dialogue test remains open.
+
+## Unaddressed outcries with ShARMAT in 0.1.0-dev.14
+
+Awww! takes over an eligible ShARMAT orgasm request when its OStim scene identifies an Estrus set. It confirms the responding NPC, current encounter, and a fresh observed climax. An FF actor answers the existing actor-mark proof. A single observation can claim one outcry. The cue identifies the creature or mechanism, and CHIM receives the line with an empty listener field. ShARMAT's existing speech setting and cooldown govern its incoming notifications.
+
+1. Use a disposable Skyrim save, dev.13 or dev.14 Awww! Skyrim files, dev.14 on the disposable CHIM server, and ShARMAT Alpha 3.1.9. Enable the existing Estrus settings and ShARMAT's Respond to Orgasms setting.
+2. With one managed companion, wait for a verified climax in a known tentacle set. Check for one short cry into the air, with that companion as the speaker and an empty listener. A player who happens to be nearby is an incidental witness. Ask the companion what happened afterward and check that the source is recognizable without revealing the shout.
+3. After the configured cooldown, repeat with a machine set. Run a regular OStim scene after its cooldown and check the usual ShARMAT response. Reload the earlier save and check that a late callback yields no outcry from the retired encounter.
+4. Listen for the line in Skyrim and check the speaker and head tracking. The stock CHIM client controls speech presentation, including where the NPC looks.
+
+The exact dev.14 server package passed pinned CHIM transport with ShARMAT Alpha 3.1.9, stable and FF actors, its original cooldown, and ordinary OStim routing. The separate fixture cleared a model-supplied player listener and verified duplicate, replay, wrong-set, and muted requests. The independent review exercised callback reordering, a count change during the conditional write, and listener clearing. All 249 PHP checks, both Papyrus contracts, ESP checks, and package checks passed. Model generation and Skyrim audio remain for gameplay verification.

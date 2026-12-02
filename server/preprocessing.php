@@ -3,6 +3,20 @@ declare(strict_types=1);
 
 global $gameRequest;
 $type = $gameRequest[0] ?? null;
+if (in_array($type, ['ext_nsfw_npc_orgasm', 'ext_nsfw_orgasm', 'ext_awww_estrus_cry'], true)) {
+    require_once __DIR__ . '/lib/estrus_cry.php';
+    if ($type === AWWW_ESTRUS_CRY_EVENT) {
+        terminate();
+        exit;
+    }
+    $event = awwwEstrusCryParse($gameRequest);
+    if ($event !== null && awwwEstrusEnabled()) {
+        $GLOBALS['awww_estrus_cry_event'] = $event;
+        $gameRequest[0] = AWWW_ESTRUS_CRY_EVENT;
+        $gameRequest[3] = '';
+    }
+    return;
+}
 if (is_string($type) && strcasecmp($type, 'ext_passive_awww_estrus') === 0) {
     try {
         require_once __DIR__ . '/lib/estrus.php';
