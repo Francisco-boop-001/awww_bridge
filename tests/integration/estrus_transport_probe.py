@@ -603,7 +603,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                         assert expect_challenge and challenge is None
                         challenge = match[1].decode()
                         if respond is not None:
-                            assert self.send(1305, "legacy", respond(challenge)) == (200, CLOSE)
+                            assert self.send(1305, "legacy", respond(challenge), event=EVENT.upper()) == (200, CLOSE)
                     elif line.startswith(b"AWWW_PROMPT="):
                         assert bool(challenge) == expect_challenge, (actor, line)
                         return json.loads(line.removeprefix(b"AWWW_PROMPT=")), challenge
@@ -622,15 +622,16 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             """)
             assert self.send(1301, "legacy", packet("start", actor, ref, mark, v=1, seq=1, set=set_name)) == (200, CLOSE)
             assert state(actor) is None
-            assert self.send(1301, "legacy", packet("start", actor, ref, mark, seq=1, set=set_name)) == (200, CLOSE)
+            assert self.send(1301, "legacy", packet("Start", actor, ref, mark, seq=1, set=set_name.title()),
+                             event=EVENT.upper()) == (200, CLOSE)
             assert state(actor)["actor_ref"] == ref
-            scene = f"estrus_{set_name}_s2"
-            assert self.send(1302, "legacy", packet("sample", actor, ref, mark, seq=2, scene=scene)) == (200, CLOSE)
+            scene = f"Estrus_{set_name.title()}_S2"
+            assert self.send(1302, "legacy", packet("Sample", actor, ref, mark, seq=2, scene=scene)) == (200, CLOSE)
             def prove(challenge):
-                return packet("proof", actor, ref, mark, challenge=challenge)
+                return packet("Proof", actor, ref, mark, challenge=challenge.upper())
 
             def close_and_prove(challenge):
-                assert self.send(1303, "legacy", packet("end", actor, ref, mark, seq=3)) == (200, CLOSE)
+                assert self.send(1303, "legacy", packet("End", actor, ref, mark, seq=3)) == (200, CLOSE)
                 return prove(challenge)
 
             output, _ = dialogue(actor, prove)

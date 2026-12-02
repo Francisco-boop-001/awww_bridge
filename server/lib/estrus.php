@@ -49,14 +49,24 @@ function awwwEstrusTimestamp(mixed $raw, int $min): ?int
 
 function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
 {
+    $type = $request[0] ?? null;
     $payload = $request[3] ?? null;
     $ts = awwwEstrusTimestamp($request[1] ?? null, 1);
     $gamets = awwwEstrusTimestamp($request[2] ?? null, 5);
-    if (($request[0] ?? null) !== AWWW_ESTRUS_EVENT || $ts === null || $gamets === null ||
-        !is_string($payload) || strlen($payload) > 768) {
+    if (!is_string($type) || strcasecmp($type, AWWW_ESTRUS_EVENT) !== 0 ||
+        $ts === null || $gamets === null || !is_string($payload) || strlen($payload) > 768) {
         return null;
     }
     $event = json_decode($payload, true, 4);
+    if (!is_array($event)) {
+        return null;
+    }
+    // Skyrim can vary the capitalization of protocol tokens.
+    foreach (['kind', 'set', 'scene', 'challenge'] as $field) {
+        if (is_string($event[$field] ?? null)) {
+            $event[$field] = strtolower($event[$field]);
+        }
+    }
     $kind = $event['kind'] ?? null;
     $id = $event['encounter_id'] ?? null;
     $seq = $event['seq'] ?? null;

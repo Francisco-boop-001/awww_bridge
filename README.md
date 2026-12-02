@@ -2,7 +2,7 @@
 
 ## Local Estrus candidate
 
-The 0.1.0-dev.12 candidate adds the optional Estrus listener to the existing Awww! bridge ESP. Use the complete ZIP in a disposable profile and verify its matching server extension on the disposable CHIM endpoint. Both the server setting and the game send global start off. See the [Estrus acceptance checklist](docs/checks/acceptance-estrus.md) before enabling either for the paired Skyrim test.
+The 0.1.0-dev.13 candidate adds the optional Estrus listener to the existing Awww! bridge ESP. Use the complete ZIP in a disposable profile and verify its matching server extension on the disposable CHIM endpoint. Both the server setting and the game send global start off. See the [Estrus acceptance checklist](docs/checks/acceptance-estrus.md) before enabling either for the paired Skyrim test.
 
 ## Published 0.1.0-alpha.1
 

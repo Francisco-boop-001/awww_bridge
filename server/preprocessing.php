@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 global $gameRequest;
 $type = $gameRequest[0] ?? null;
-if ($type === 'ext_passive_awww_estrus') {
+if (is_string($type) && strcasecmp($type, 'ext_passive_awww_estrus') === 0) {
     try {
         require_once __DIR__ . '/lib/estrus.php';
         if (awwwEstrusEnabled()) {

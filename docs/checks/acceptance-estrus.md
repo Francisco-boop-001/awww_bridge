@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current local candidate is 0.1.0-dev.12.
+The current local candidate is 0.1.0-dev.13.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -102,3 +102,9 @@ Estrus selects SQL that can run when PostgreSQL lacks the optional Playthrough S
 The regression hides the optional schema after stock CHIM has applied its database updates. The dev.11 start failed to store state. The dev.12 candidate passed ordinary intake, active context, one history row on close, reload, and stale packet rejection both with and without the metadata. The full pinned transport suite passed against the extracted dev.12 server archive. A separate PostgreSQL check created the settings table with Auto Switch enabled between the existence probe and each SQL statement. Both guards refused the older ordinary request.
 
 The game archives carry the verified dev.11 ESP, SEQ, and Papyrus bytecode. Use the matching dev.12 server package for the ordinary-save test.
+
+## Skyrim packet capitalization in 0.1.0-dev.13
+
+The server accepts the case used by Skyrim for the Estrus transport marker, event kind, set, scene, and proof challenge. It preserves the actor name and verifies the same identity, load, sequence, and payload rules.
+
+The exact packaged server accepted one recorded Skyrim start and two recorded samples through pinned CHIM comm.php. A directed companion turn rendered active context after a simulated Skyrim proof reply. A separate simulated close stored aftermath. The full disposable transport probe passed, including ordinary loads with and without the optional settings schema, two FF actors, replacement, and reload. All 249 PHP checks and the ESP and packaging suites passed. The Skyrim binaries match dev.12 byte for byte. A fresh in-game dialogue test remains open.

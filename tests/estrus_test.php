@@ -101,6 +101,27 @@ check(awwwEstrusParse($ffRequest) === null, 'stable reference cannot submit an F
 $ffRequest[3] = json_encode($ffProof + ['count' => 1], JSON_THROW_ON_ERROR);
 check(awwwEstrusParse($ffRequest) === null, 'proof cannot carry encounter updates');
 
+$mixed = ['v' => 2, 'formid' => $ffWire['formid'], 'name' => 'MixedCase Fixture'];
+$mixedStart = awwwEstrusParse(estrusFixture('Start', 1, $mixed + ['set' => 'Tentacle02']));
+check(($mixedStart['kind'] ?? null) === 'start' && ($mixedStart['set'] ?? null) === 'tentacle02' &&
+    ($mixedStart['name'] ?? null) === 'MixedCase Fixture', 'Skyrim start normalizes the event tokens and preserves the exact name');
+$mixedSample = awwwEstrusParse(estrusFixture('SaMpLe', 2, $mixed + ['scene' => 'Estrus_Tentacle02_s43', 'count' => 1]));
+check(($mixedSample['kind'] ?? null) === 'sample' && ($mixedSample['scene'] ?? null) === 'estrus_tentacle02_s43' &&
+    ($mixedSample['count'] ?? null) === 1, 'accept the mixed-case stage sample and preserve its count');
+$mixedEnd = awwwEstrusParse(estrusFixture('END', 3, $mixed + ['escape_started' => false]));
+check(($mixedEnd['kind'] ?? null) === 'end' && ($mixedEnd['escape_started'] ?? null) === false, 'accept the mixed-case close');
+$ffRequest[3] = json_encode(array_replace($ffProof, ['kind' => 'PrOoF', 'challenge' => str_repeat('B', 32)]), JSON_THROW_ON_ERROR);
+$proof = awwwEstrusParse($ffRequest);
+check(($proof['kind'] ?? null) === 'proof' && ($proof['challenge'] ?? null) === $ffProof['challenge'],
+    'accept mixed-case proof and canonicalize its hex challenge');
+$caseEnvelope = estrusFixture('start', 1, ['set' => 'tentacle02']);
+$caseEnvelope[0] = 'Ext_Passive_Awww_Estrus';
+check(awwwEstrusParse($caseEnvelope) !== null, 'accept capitalization of the exact reserved event type');
+check(awwwEstrusParse(estrusFixture('Start ', 1, ['set' => 'Tentacle02'])) === null &&
+    awwwEstrusParse(estrusFixture('Start', 1, ['set' => 'UnlistedSet'])) === null &&
+    awwwEstrusParse(estrusFixture('Start', 1, ['set' => ['Tentacle02']])) === null,
+    'capitalization support preserves the wire grammar and set allowlist');
+
 // Ordinary CHIM initializes a load even when automatic playthrough switching is off.
 $legacyRow = ['mode' => null, 'init_id' => '81', 'init_ts' => '1709999999999'];
 $legacy = awwwEstrusScope($legacyRow, 'legacy', $lease, '1710000000000');
