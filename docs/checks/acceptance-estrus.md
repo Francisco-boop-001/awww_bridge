@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current local candidate is 0.1.0-dev.11.
+The current local candidate is 0.1.0-dev.12.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -94,3 +94,11 @@ FF encounter facts use the verified active or aftermath prompt in the current lo
 The exact dev.11 server package passed the pinned disposable CHIM check. The fixture used two synthetic FF companions, streamed the command through stream.php and sent responses through comm.php. A close during proof switched the rendered prompt to aftermath. A replacement's different mark, a replayed or missing response, and an ordinary save reload withheld stale context. Both scripts compiled. All 243 PHP checks, the Papyrus source contracts, ESP tests, and archive tests passed. Skyrim runtime verification is pending.
 
 Full ZIP SHA-256 b958d15ef08181c72564daf4474fc41c0c10c8fdecf8b3d1f3ced29297923801. Standalone .dwpkg SHA-256 c631ece1f2b4d70f8a138822ece8d58de1473557f466304f907e715809817e82.
+
+## Ordinary loads without the settings table in 0.1.0-dev.12
+
+Estrus selects SQL that can run when PostgreSQL lacks the optional Playthrough Saves settings table. The ordinary-load read and write both verify the mode. The conditional write also compares the accepted init with the latest init. A failed existence query leaves the scope or write unconfirmed.
+
+The regression hides the optional schema after stock CHIM has applied its database updates. The dev.11 start failed to store state. The dev.12 candidate passed ordinary intake, active context, one history row on close, reload, and stale packet rejection both with and without the metadata. The full pinned transport suite passed against the extracted dev.12 server archive. A separate PostgreSQL check created the settings table with Auto Switch enabled between the existence probe and each SQL statement. Both guards refused the older ordinary request.
+
+The game archives carry the verified dev.11 ESP, SEQ, and Papyrus bytecode. Use the matching dev.12 server package for the ordinary-save test.

@@ -1,6 +1,6 @@
 {
   "name": "awww_bridge",
-  "version": "0.1.0-dev.11",
+  "version": "0.1.0-dev.12",
   "schema_version": 2,
   "git_repo": "Francisco-boop-001/awww_bridge",
   "config_url": "../ext/awww_bridge/index.php",

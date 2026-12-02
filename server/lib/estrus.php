@@ -471,6 +471,24 @@ function awwwEstrusFresh(mixed $state, int $now, int $seconds): bool
     return is_int($stamp) && $stamp <= $now && $now - $stamp < $seconds;
 }
 
+function awwwEstrusSettingsTableExists(object $db): ?bool
+{
+    $row = $db->fetchOne("SELECT (to_regclass('chim_meta.settings') IS NOT NULL)::text AS present");
+    return match ($row['present'] ?? null) {
+        'true' => true,
+        'false' => false,
+        default => null,
+    };
+}
+
+function awwwEstrusLegacyModePredicate(bool $settingsPresent): string
+{
+    // The absent-table variant also checks for concurrent schema creation.
+    return $settingsPresent
+        ? "COALESCE((SELECT value FROM chim_meta.settings WHERE key = 'PLAYTHROUGH_AUTO_SWITCH'), 'false') = 'false'"
+        : "to_regclass('chim_meta.settings') IS NULL";
+}
+
 function awwwEstrusCurrentScope(object $db, mixed $requestTs = null): ?array
 {
     $lease = $GLOBALS['ptr_runtime_lease'] ?? null;
@@ -478,18 +496,21 @@ function awwwEstrusCurrentScope(object $db, mixed $requestTs = null): ?array
     if (!is_resource($lease) || !is_string($header) || $header === '') {
         return null;
     }
+    $settingsPresent = awwwEstrusSettingsTableExists($db);
+    if ($settingsPresent === null) {
+        return null;
+    }
     if ($header === 'legacy') {
-        $row = $db->fetchOne(<<<'SQL'
-            WITH latest_init AS (
-                SELECT rowid::text AS id, ts::text AS stamp
-                FROM public.eventlog WHERE type = 'init' ORDER BY rowid DESC LIMIT 1
-            )
-            SELECT
-                (SELECT value FROM chim_meta.settings WHERE key = 'PLAYTHROUGH_AUTO_SWITCH') AS mode,
-                (SELECT id FROM latest_init) AS init_id,
-                (SELECT stamp FROM latest_init) AS init_ts
+        $mode = awwwEstrusLegacyModePredicate($settingsPresent);
+        $row = $db->fetchOne(<<<SQL
+            SELECT rowid::text AS init_id, ts::text AS init_ts
+            FROM public.eventlog WHERE type = 'init' AND ($mode)
+            ORDER BY rowid DESC LIMIT 1
             SQL);
         return awwwEstrusScope($row, $header, $lease, $requestTs);
+    }
+    if (!$settingsPresent) {
+        return null;
     }
     $row = $db->fetchOne(<<<'SQL'
         SELECT
@@ -528,20 +549,32 @@ function awwwEstrusCommit(
     #[SensitiveParameter] array $next,
     ?int $initId = null
 ): ?string {
-    $row = $db->fetchOne(<<<'SQL'
+    $parameters = [json_encode($next, JSON_THROW_ON_ERROR), $npc['id'], $npc['npc_name'], $npc['refid'], $npc['state']];
+    $loadGuard = '';
+    if ($initId !== null) {
+        $settingsPresent = awwwEstrusSettingsTableExists($db);
+        if ($settingsPresent === null) {
+            return null;
+        }
+        $mode = awwwEstrusLegacyModePredicate($settingsPresent);
+        $loadGuard = <<<SQL
+            AND \$6::bigint = (SELECT rowid FROM public.eventlog WHERE type = 'init' ORDER BY rowid DESC LIMIT 1)
+            AND ($mode)
+            SQL;
+        $parameters[] = $initId;
+    }
+
+    $row = $db->fetchOne(<<<SQL
         WITH changed AS (
             UPDATE public.core_npc_master
-            SET plugin_extended_data = jsonb_set(COALESCE(plugin_extended_data, '{}'::jsonb), '{awww_estrus}', $1::jsonb)
-            WHERE id = $2 AND npc_name = $3 AND refid = $4
-                AND (plugin_extended_data -> 'awww_estrus') IS NOT DISTINCT FROM $5::jsonb
-                AND ($6::bigint IS NULL OR (
-                    $6::bigint = (SELECT rowid FROM public.eventlog WHERE type = 'init' ORDER BY rowid DESC LIMIT 1)
-                    AND COALESCE((SELECT value FROM chim_meta.settings WHERE key = 'PLAYTHROUGH_AUTO_SWITCH'), 'false') = 'false'
-                ))
+            SET plugin_extended_data = jsonb_set(COALESCE(plugin_extended_data, '{}'::jsonb), '{awww_estrus}', \$1::jsonb)
+            WHERE id = \$2 AND npc_name = \$3 AND refid = \$4
+                AND (plugin_extended_data -> 'awww_estrus') IS NOT DISTINCT FROM \$5::jsonb
+                $loadGuard
             RETURNING id
         )
         SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'applied' ELSE 'conflict' END AS outcome
-        SQL, [json_encode($next, JSON_THROW_ON_ERROR), $npc['id'], $npc['npc_name'], $npc['refid'], $npc['state'], $initId]);
+        SQL, $parameters);
     return $row['outcome'] ?? null;
 }
 

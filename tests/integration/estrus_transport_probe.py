@@ -390,6 +390,7 @@ class Probe:
         self.settings()
         self.legacy_fixtures()
         self.ordinary_load_estrus()
+        self.ordinary_load_without_settings()
         self.dynamic_companions()
         print("PASS candidate: real comm.php, scoped prompts and history, races, CAS outcomes, and settings", flush=True)
 
@@ -499,13 +500,25 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         finally:
             self.sql(f"DROP DATABASE {database}")
 
-    def ordinary_load_estrus(self):
-        self.set_session(False, TOKEN)
-        actor = "Ordinary Load Fixture"
+    def ordinary_load_without_settings(self):
+        self.sql("ALTER SCHEMA chim_meta RENAME TO awww_fixture_meta")
+        try:
+            self.ordinary_load_estrus(settings_present=False)
+            assert self.sql("SELECT to_regclass('chim_meta.settings') IS NULL") == "t"
+        finally:
+            if self.sql("SELECT to_regnamespace('chim_meta') IS NULL") == "t":
+                self.sql("ALTER SCHEMA awww_fixture_meta RENAME TO chim_meta")
+
+    def ordinary_load_estrus(self, *, settings_present=True):
+        if settings_present:
+            self.set_session(False, TOKEN)
+        actor = "Ordinary Load Fixture" if settings_present else "Ordinary Load Without Settings Fixture"
 
         def init():
             assert self.send(1200, "legacy", "3.5.1", event="init")[0] == 200
             assert self.sql("SELECT ts FROM public.eventlog WHERE type='init' ORDER BY rowid DESC LIMIT 1") == str(self.stamp)
+            if not settings_present:
+                assert self.sql("SELECT to_regclass('chim_meta.settings') IS NULL") == "t", "fixture recreated settings"
 
         def packet(kind, seq, **facts):
             return json.dumps({"v": 1, "kind": kind, "encounter_id": "72-1", "seq": seq,
@@ -536,7 +549,9 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert self.send(1201, None, start) == (200, CLOSE) and state() is None
         assert self.send(1201, TOKEN, start) == (200, CLOSE) and state() is None
         assert self.send(1201, "legacy", start) == (200, CLOSE)
-        assert state()["active"]["seq"] == 1 and state()["actor_ref"] == "00013483"
+        active = state()
+        assert active is not None, "the accepted ordinary start must record Estrus state"
+        assert active["active"]["seq"] == 1 and active["actor_ref"] == "00013483"
         sample = packet("sample", 2, scene="estrus_tentacle01_s41", count=0)
         assert self.send(1202, "legacy", sample) == (200, CLOSE)
         assert "hoisted high in midair" in self.prompt(actor, "legacy")
@@ -554,7 +569,8 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         before = history()
         assert self.send(1203, "legacy", close, stamp=old_stamp) == (200, CLOSE)
         assert state()["active"]["seq"] == 1 and history() == before
-        print("PASS ordinary_load_estrus: stock CHIM init, scoped context, one close, and stale packet rejection", flush=True)
+        settings = "with settings" if settings_present else "without chim_meta.settings"
+        print(f"PASS ordinary_load_estrus {settings}: scoped context, one close, and stale packet rejection", flush=True)
 
     def dynamic_companions(self):
         self.set_session(False, TOKEN)
