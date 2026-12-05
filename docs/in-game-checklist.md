@@ -1,8 +1,8 @@
 # In-game checklist
 
-## Combined Awww! and Estrus candidate 0.1.0-dev.15
+## Combined Awww! and Estrus candidate 0.1.0-dev.16
 
-Use the complete archive in a disposable MO2 profile and connect CHIM to its disposable server. Check that the Plugin Manager reports `awww_bridge` version `0.1.0-dev.15`. Enable Estrus in the Plugin Page and set the Skyrim global `AwwwEstrusSendEnabled` to exactly `1.0` for the Estrus steps.
+Use the complete archive in a disposable MO2 profile and connect CHIM to its disposable server. Check that the Plugin Manager reports `awww_bridge` version `0.1.0-dev.16`. Enable Estrus in the Plugin Page and set the Skyrim global `AwwwEstrusSendEnabled` to exactly `1.0` for the Estrus steps.
 
 1. Choose two CHIM-managed FF actors. For each, compare the console's full reference with the exact name and stored reference in CHIM. Outside an encounter, run `cqf AwwwActorIdentityQuest Prepare FFxxxxxx` with their full reference. Confirm that actor in the Awww! Plugin Page. Save after pairing.
 2. Pat the first actor, let the scene end, and look up that exact profile on the Plugin Page. Check for one new Awww! history entry. Give the same actor a directed CHIM turn and check for the touch memory. The second actor must receive neither the entry nor the prompt memory.
@@ -36,3 +36,10 @@ Use the newest `Papyrus.0.log` in the Skyrim Special Edition `Logs/Script` folde
 11. Return the CHIM client to its previous server when the game tests are over. Stop the test clone before starting the gaming server.
 
 Keep the results labeled as in-game observations. A Papyrus logMessage return value alone does not establish that CHIM stored the event.
+
+
+## Estrus reference refresh and busy dialogue
+
+1. On an ordinary save, choose a CHIM-managed placed companion whose plugin moved in the load order. Compare CHIM’s cached reference with the current eight-digit Skyrim reference. Start an encounter while CHIM still has the older reference.
+2. Confirm the bridge saves Start, the count increase, and End with the full in-game reference. The companion’s direct dialogue should use the encounter only after the live mark verifies. An ordinary reload retires that marked encounter.
+3. Start a normal CHIM dialogue turn long enough to cover an eligible outcry. Confirm the passive count arrived while the turn was busy. After CHIM finishes the earlier turn, look for one short outcry with an empty listener. If the encounter ended while waiting, the cue should describe it as over.

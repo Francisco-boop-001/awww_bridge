@@ -122,14 +122,16 @@ Assert-Bridge ($dispatch -match 'ExtCmdAwwwEstrusListener_Proof' -and
     $dispatch -match 'AIAgentFunctions\.getAgentByName\(npcName\)' -and
     $dispatch -match '(?s)ReadActorMark\(responder\).*AwwwActorIdentity\.ReadId\(responder\).*ReadActorMark\(responder\) != mark' -and
     $dispatch -match 'SendPassive\(') 'Combined proof must recheck the encounter after reading the resolved actor mark'
-Assert-Bridge ($actorStart -match 'AIAgentFunctions\.getAgentByName\(name\)\s*!=\s*who' -and
-    $actorStart -match 'WriteActorMark\(who,\s*starting\)') 'FF starts must mark the exact actor bound by the listener'
+Assert-Bridge ($actorStart -match 'AIAgentFunctions\.getAgentByName\(name\)\s*==\s*who\s*&&\s*WriteActorMark\(who,\s*starting\)' -and
+    $actorStart -match 'If IsDynamicRef\(who\.GetFormID\(\)\) && !marked') 'FF starts must mark the exact actor bound by the listener'
 $marker = Get-PapyrusBody 'Function' 'WriteActorMark'
 Assert-Bridge ($marker -match '(?s)RemoveFromFaction\(lastRank\).*WriteMarkerNumber\(who.*ReadActorMark\(who\) == starting') 'Invalidate old marks during an update and confirm the new mark'
 $reader = Get-PapyrusBody 'Function' 'ReadActorMark'
 Assert-Bridge ($reader -match 'nonce\s*!=\s*loadNonce' -and $dispatch -match 'listener\.ReadActorMark\(responder\)') 'A saved mark must match the listener nonce for this game load'
 $packet = Get-PapyrusBody 'Function' 'BuildPacket'
 Assert-Bridge ($packet -match '(?s)IsDynamicRef\(formId\).*AwwwActorIdentity\.ReadId\(who\).*ReadActorMark\(who\) != expectedEncounter.*version = 2.*encounter != expectedEncounter') 'Send an FF update only from its original actor and encounter'
+Assert-Bridge ($packet -match '(?s)ElseIf ReadActorMark\(who\) == expectedEncounter\s+version = 3' -and
+    $dispatch -match '(?s)Int version = 3.*If IsDynamicRef\(formId\).*version = 2.*listener\.ReadActorMark\(responder\) != mark') 'Only a verified placed actor can send the remap protocol'
 Assert-Bridge ($packet -match '(?s)Int sequence = eventSequence.*ReadId\(who\).*encounter != expectedEncounter' -and
     $close -match 'closingEncounter = closing' -and $finish -match 'sendingClose = True' -and $sample -match 'closingEncounter != ""') 'Reserve sequence before proof reads and send no samples while a close is in progress'
 'PASS: Papyrus Estrus listener source contract'

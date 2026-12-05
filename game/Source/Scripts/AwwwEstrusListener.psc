@@ -136,14 +136,14 @@ Function StartEncounter(Actor who, Int aiType, Int aiSetNum)
         ClearEncounter()
         Return
     EndIf
-    If IsDynamicRef(who.GetFormID())
-        If AIAgentFunctions.getAgentByName(name) != who || !WriteActorMark(who, starting)
-            If encounter == starting
-                ClearEncounter(True)
-                StartQueuedEncounter()
-            EndIf
-            Return
+    ; A placed actor can outlive CHIM's cached load-order index.
+    Bool marked = AIAgentFunctions.getAgentByName(name) == who && WriteActorMark(who, starting)
+    If IsDynamicRef(who.GetFormID()) && !marked
+        If encounter == starting
+            ClearEncounter(True)
+            StartQueuedEncounter()
         EndIf
+        Return
     EndIf
     String payload = BuildPacket(starting, "start", ",\"set\":\"" + setName + "\"")
     If encounter != starting
@@ -516,6 +516,8 @@ String Function BuildPacket(String expectedEncounter, String kind, String facts)
         If actorId != ""
             identity = ",\"actor_id\":\"" + actorId + "\""
         EndIf
+    ElseIf ReadActorMark(who) == expectedEncounter
+        version = 3
     EndIf
     If encounter != expectedEncounter || targetActor != who || targetName != name || (closingEncounter != "" && kind == "sample")
         Return ""
@@ -573,11 +575,13 @@ Function DispatchExternalCommand(String npcName, String fullCommand, String chal
         Return
     EndIf
     Int formId = responder.GetFormID()
-    If !IsDynamicRef(formId)
-        Return
-    EndIf
     String mark = listener.ReadActorMark(responder)
-    String actorId = AwwwActorIdentity.ReadId(responder)
+    Int version = 3
+    String actorId = ""
+    If IsDynamicRef(formId)
+        version = 2
+        actorId = AwwwActorIdentity.ReadId(responder)
+    EndIf
     If mark == "" || !responder.Is3DLoaded() || responder.IsDead() || AIAgentFunctions.getAgentByName(npcName) != responder || \
         listener.ReadActorMark(responder) != mark
         Return
@@ -586,6 +590,6 @@ Function DispatchExternalCommand(String npcName, String fullCommand, String chal
     If actorId != ""
         identity = ",\"actor_id\":\"" + actorId + "\""
     EndIf
-    SendPassive("{\"v\":2,\"kind\":\"proof\",\"challenge\":\"" + challenge + "\",\"encounter_id\":\"" + mark + \
+    SendPassive("{\"v\":" + version + ",\"kind\":\"proof\",\"challenge\":\"" + challenge + "\",\"encounter_id\":\"" + mark + \
         "\",\"formid\":" + formId + ",\"name\":\"" + npcName + "\"" + identity + "}")
 EndFunction

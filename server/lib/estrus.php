@@ -80,7 +80,8 @@ function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
         return null;
     }
     $dynamic = $formid >= -16777216 && $formid < 0;
-    if (($event['v'] ?? null) !== ($dynamic ? 2 : 1)) {
+    $version = $event['v'] ?? null;
+    if ($dynamic ? $version !== 2 : !in_array($version, [1, 3], true)) {
         return null;
     }
     if (array_key_exists('actor_id', $event)) {
@@ -92,7 +93,7 @@ function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
     }
     if ($kind === 'proof') {
         $challenge = $event['challenge'] ?? null;
-        if (!$dynamic || !is_string($challenge) || preg_match('/\A[0-9a-f]{32}\z/', $challenge) !== 1 ||
+        if ($version === 1 || !is_string($challenge) || preg_match('/\A[0-9a-f]{32}\z/', $challenge) !== 1 ||
             array_diff(array_keys($event), ['v', 'kind', 'encounter_id', 'name', 'formid', 'challenge', 'actor_id']) !== []) {
             return null;
         }
@@ -164,6 +165,17 @@ function awwwEstrusRef(mixed $refid): ?string
     return $normalized === '00000000' ? null : $normalized;
 }
 
+// Only load-order bits may differ. The game must separately attest to the exact live actor.
+function awwwEstrusCompatibleRefs(string $registered, string $observed): bool
+{
+    if (str_starts_with($registered, 'FE') && str_starts_with($observed, 'FE')) {
+        return substr($registered, 5) === substr($observed, 5);
+    }
+    return hexdec(substr($registered, 0, 2)) < 0xFE && hexdec(substr($observed, 0, 2)) < 0xFE &&
+        !str_starts_with($registered, '00') && !str_starts_with($observed, '00') &&
+        substr($registered, 2) === substr($observed, 2);
+}
+
 function awwwEstrusAdvance(
     #[SensitiveParameter] array $previous,
     array $scope,
@@ -197,6 +209,9 @@ function awwwEstrusAdvance(
         }
         $active = ['id' => $event['encounter_id'], 'load' => $scope['load'], 'set' => $event['set'] ?? null,
             'started_ts' => $event['ts']];
+        if (isset($event['registered_ref'])) {
+            $active['registered_ref'] = $event['registered_ref'];
+        }
     } elseif (($active['load'] ?? null) !== $scope['load'] || ($active['id'] ?? null) !== $event['encounter_id'] ||
         $event['seq'] <= ($active['seq'] ?? 0) || $event['gamets'] < ($active['gamets'] ?? 0)) {
         return null;
@@ -223,6 +238,7 @@ function awwwEstrusAdvance(
     $active['at'] = $now;
     if ($kind === 'end') {
         $completed = $active;
+        $completed['ended_ts'] = $event['ts'];
         $completed['escape_started'] = $event['escape_started'] ?? null;
         $completed['history_claimed'] = !$dynamic;
         $active = null;
@@ -463,21 +479,24 @@ function awwwEstrusPromptSnapshot(
     $bound = $owner !== null && $owner === $actorId && str_starts_with($actorRef ?? '', 'FF') &&
         str_starts_with($storedRef ?? '', 'FF');
     if ($actorRef === null || $storedRef === null || ($state['v'] ?? null) !== 2 ||
-        ($owner !== null && !$bound) || (!$bound && $storedRef !== $actorRef) ||
+        ($owner !== null && !$bound) ||
         ($state['character'] ?? null) !== $scope['character']) {
         return null;
     }
+    $matchesRef = static fn(mixed $entry): bool => $storedRef === $actorRef ||
+        (($entry['registered_ref'] ?? null) === $actorRef && awwwEstrusCompatibleRefs($actorRef, $storedRef));
     $encounter = $state['active'] ?? null;
-    if ($storedRef === $actorRef && ($encounter['load'] ?? null) === $scope['load'] &&
+    if ($matchesRef($encounter) && ($encounter['load'] ?? null) === $scope['load'] &&
         awwwEstrusFresh($encounter, $now, $activeSeconds)) {
-        return ['encounter' => $encounter, 'active' => true, 'ref' => $actorRef];
+        return ['encounter' => $encounter, 'active' => true, 'ref' => $storedRef];
     }
     $encounter = $state['completed'] ?? null;
-    if (!awwwEstrusFresh($encounter, $now, $aftermathSeconds) ||
-        (str_starts_with($actorRef, 'FF') && !$bound && ($encounter['load'] ?? null) !== $scope['load'])) {
+    if (!awwwEstrusFresh($encounter, $now, $aftermathSeconds) || (!$bound && !$matchesRef($encounter)) ||
+        ((isset($encounter['registered_ref']) || (str_starts_with($actorRef, 'FF') && !$bound)) &&
+            ($encounter['load'] ?? null) !== $scope['load'])) {
         return null;
     }
-    return ['encounter' => $encounter, 'active' => false, 'ref' => $actorRef];
+    return ['encounter' => $encounter, 'active' => false, 'ref' => $bound ? $actorRef : $storedRef];
 }
 
 function awwwEstrusPrompt(
@@ -496,6 +515,10 @@ function awwwEstrusPrompt(
         return '';
     }
     $encounter = $snapshot['encounter'];
+    if (isset($encounter['registered_ref']) &&
+        ($actorMark !== ($encounter['id'] ?? null) || $gamets === null || ($encounter['gamets'] ?? PHP_INT_MAX) > $gamets)) {
+        return '';
+    }
     if (str_starts_with($snapshot['ref'], 'FF')) {
         $owner = $state['actor_id'] ?? null;
         if ($owner !== $actorId ||
@@ -662,9 +685,24 @@ function awwwEstrusHandle(
     $actorRef = sprintf('%08X', $event['formid'] & 0xffffffff);
     $dynamic = str_starts_with($actorRef, 'FF');
     for ($attempt = 0; $attempt < 2; $attempt++) {
+        unset($event['registered_ref']);
         $npc = awwwEstrusNpc($db, $event['name']);
-        if (($npc['npc_name'] ?? null) !== $event['name'] || awwwEstrusRef($npc['refid'] ?? null) !== $actorRef) {
+        $registered = awwwEstrusRef($npc['refid'] ?? null);
+        if (($npc['npc_name'] ?? null) !== $event['name'] || $registered === null) {
             return;
+        }
+        $state = awwwEstrusDecodeState($npc['state']);
+        if ($registered !== $actorRef) {
+            if ($event['v'] !== 3 || !awwwEstrusCompatibleRefs($registered, $actorRef)) {
+                return;
+            }
+            if ($event['kind'] === 'start') {
+                $event['registered_ref'] = $registered;
+            } elseif ($event['kind'] !== 'proof' &&
+                (($state['actor_ref'] ?? null) !== $actorRef ||
+                    ($state['active']['registered_ref'] ?? null) !== $registered)) {
+                return;
+            }
         }
         $npcId = (int) $npc['id'];
         $bound = $dynamic ? awwwActorBound(awwwActorState($npc['identity'] ?? null), $scope, $npcId) : null;
@@ -678,18 +716,22 @@ function awwwEstrusHandle(
         if ($bound === null) {
             unset($event['actor_id']);
         }
-        $next = awwwEstrusAdvance(awwwEstrusDecodeState($npc['state']), $scope, $event, $now);
+        $next = awwwEstrusAdvance($state, $scope, $event, $now);
         if ($next === null) {
             return;
         }
         $initId = $scope['init_id'] ?? null;
+        if ($event['kind'] === 'end' && $registered !== $actorRef) {
+            // Keep the encounter private until the actor can be verified at the point of use.
+            $next['completed']['history_claimed'] = false;
+        }
         $outcome = awwwEstrusCommit($db, $npc, $next, $initId);
         if ($outcome === 'conflict') {
             continue;
         }
         if ($outcome !== 'applied') {
             error_log('awww_bridge estrus_write_unconfirmed');
-        } elseif ($event['kind'] === 'end' && !$dynamic) {
+        } elseif ($event['kind'] === 'end' && !$dynamic && $registered === $actorRef) {
             if ($initId !== null && awwwEstrusCurrentScope($db, (string) $event['ts']) !== $scope) {
                 return;
             }

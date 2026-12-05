@@ -59,6 +59,35 @@ function chimRegisterPromptInjection(string $slot, string $key, Closure $render)
     $GLOBALS['fixturePrompts'][$key] = $render;
 }
 
+function SemaphoreWait(string $id, int $timeout, int $tick, Closure $whileBusy): bool
+{
+    check($id === 'MAIN', 'the outcry waits on the same lock as all other dialogue');
+    $finish = $GLOBALS['fixtureMainWait'] ?? null;
+    if ($finish !== null) {
+        return $finish($whileBusy);
+    }
+    return true;
+}
+
+function chimInteractionAllowed(): bool
+{
+    return $GLOBALS['fixtureInteractionAllowed'] ?? true;
+}
+
+final class AwwwFixtureClosed extends RuntimeException
+{
+}
+
+function terminate(): never
+{
+    throw new AwwwFixtureClosed();
+}
+
+function logEvent(array $event, string $people, bool $confirmed): int
+{
+    return 1;
+}
+
 function fixtureSelect(ActorFixtureDb $db, string $name): array
 {
     $npc = awwwEstrusNpc($db, $name);
@@ -204,7 +233,9 @@ check(($fixture['estrus']['active']['count'] ?? null) === 1 && $fixture['estrus'
     'real paired Estrus start and sample use the shared ID and atomic identity guard');
 
 $cryRequest = ['ext_awww_estrus_cry', (string) ($stamp + 9), (string) $gamets];
-$cry = static fn() => awwwEstrusClaimCry($db, $cryRequest, ['name' => $name, 'set' => 'machine01'], $name, md5($name));
+$capture = awwwEstrusPrepareCry($db, $cryRequest, ['name' => $name, 'set' => 'machine01'], md5($name));
+check($capture !== null, 'verified FF count is captured before waiting for the dialogue lock');
+$cry = static fn() => awwwEstrusClaimCry($db, $cryRequest, $capture, $name, md5($name));
 $db->fetchOne('UPDATE public.core_npc_master SET refid = $1 WHERE id = 17', ['00023456']);
 check($cry() === null, 'a stable replacement cannot claim a retained active FF outcry without proof');
 $db->fetchOne('UPDATE public.core_npc_master SET refid = $1 WHERE id = 17', [$ref]);
@@ -292,6 +323,145 @@ fixtureSendEstrus($db, $stableBase + array_diff_key($end, ['actor_id' => null]),
 check((fixtureSelect($db, 'Stable Fixture')['estrus']['completed']['id'] ?? null) === '80-1' &&
     ($db->fetchOne("SELECT count(*) AS n FROM public.eventlog WHERE type = 'infoaction'")['n'] ?? '') === '1',
     'a stable actor receives the existing scoped Estrus history without FF pairing');
+
+// CHIM held the cry behind ordinary dialogue while this encounter closed.
+$queueName = 'Stable Fixture';
+$queueStamp = 12000000000;
+$queue = ['encounter_id' => '80-2'] + $stableBase;
+fixtureSendEstrus($db, $queue + array_diff_key($start, ['actor_id' => null]), $queueStamp, $gamets);
+fixtureSendEstrus($db, $queue + array_diff_key($sample, ['actor_id' => null]), $queueStamp + 1, $gamets);
+$GLOBALS['HERIKA_NAME'] = $queueName;
+$_GET['profile'] = md5($queueName);
+$gameRequest = ['ext_nsfw_npc_orgasm', (string) ($queueStamp + 2), (string) $gamets,
+    '(Context location: A ruin) Dova:Stable Fixture^^Estrus_Machine01_S45^'];
+$GLOBALS['fixtureMainWait'] = static function (Closure $whileBusy) use ($db, $queue, $end, $queueStamp, $gamets): bool {
+    check($whileBusy(), 'connected cry can keep waiting');
+    fixtureSendEstrus($db, $queue + array_diff_key($end, ['actor_id' => null]), $queueStamp + 3, $gamets);
+    $db->fetchOne("UPDATE core_npc_master SET plugin_extended_data =
+        jsonb_set(plugin_extended_data, '{awww_estrus,completed,count_at}', to_jsonb($1::bigint)) WHERE id = 20", [time() - 41]);
+    return true;
+};
+$wire = '';
+ob_start(static function (string $bytes) use (&$wire): string {
+    $wire .= $bytes;
+    return '';
+});
+try {
+    require __DIR__ . '/../../server/preprocessing.php';
+} catch (AwwwFixtureClosed) {
+} finally {
+    ob_end_flush();
+    unset($GLOBALS['fixtureMainWait']);
+}
+check($wire === "\r\n\r\n" && in_array('ext_awww_estrus_cry', $GLOBALS['external_fast_commands'] ?? [], true),
+    'a busy cry emits only an empty frame and hands its already-acquired MAIN lock back to CHIM');
+try {
+    require __DIR__ . '/../../server/prerequest.php';
+} catch (AwwwFixtureClosed) {
+}
+check(($GLOBALS['awww_estrus_cry_source'] ?? null) === 'a Dwemer contraption' &&
+    (fixtureSelect($db, $queueName)['estrus']['completed']['cry_count'] ?? null) === 1,
+    'a verified cry survives the scene closing and 41 seconds behind another dialogue turn');
+require __DIR__ . '/../../server/prompts.php';
+$prompts = $GLOBALS['PROMPTS']['ext_awww_estrus_cry'] ?? [];
+$GLOBALS['SCRIPTLINE_LISTENER'] = 'Dova';
+check(str_contains($prompts['cue'][0] ?? '', 'has ended') &&
+    ($prompts['extra']['transformer'] ?? static fn(string $s): string => $s)('Ah!') === 'Ah!' &&
+    $GLOBALS['SCRIPTLINE_LISTENER'] === '', 'the delayed cry uses past tense and has an empty listener');
+
+// The live ESL reference differs only at the load-order index.
+$remapName = 'Light Fixture';
+$oldRef = 'FE9D780A';
+$newRef = 'FE9DE80A';
+$db->fetchOne('INSERT INTO public.core_npc_master (id, npc_name, refid, profile_id) VALUES (22, $1, $2, 1)', [$remapName, $oldRef]);
+$remapped = ['v' => 3, 'name' => $remapName, 'formid' => (int) hexdec($newRef) - 0x100000000,
+    'encounter_id' => '81-1'];
+$remapStart = $remapped + array_diff_key($start, ['actor_id' => null]);
+$remapSample = $remapped + array_diff_key($sample, ['actor_id' => null]);
+$remapEnd = $remapped + array_diff_key($end, ['actor_id' => null]);
+fixtureSendEstrus($db, ['v' => 1] + $remapStart, $queueStamp + 10, $gamets);
+check(fixtureSelect($db, $remapName)['estrus'] === [], 'legacy stable packets cannot borrow a different full reference');
+$parsedRemap = awwwEstrusParse([AWWW_ESTRUS_EVENT, (string) ($queueStamp + 11), (string) $gamets,
+    json_encode($remapStart, JSON_THROW_ON_ERROR)]);
+check($parsedRemap !== null, 'a managed stable actor can send the marked encounter protocol');
+if ($parsedRemap !== null) {
+    fixtureSendEstrus($db, $remapStart, $queueStamp + 11, $gamets);
+    fixtureSendEstrus($db, $remapSample, $queueStamp + 12, $gamets);
+    $native = ['ext_nsfw_npc_orgasm', (string) ($queueStamp + 13), (string) $gamets,
+        '(Context location: A ruin) Dova:Light Fixture^^Estrus_Machine01_S45^'];
+    $profile = md5($remapName);
+    $remapCry = awwwEstrusPrepareCry($db, $native, awwwEstrusCryParse($native), $profile);
+    check($remapCry !== null, 'the exact marked ESL reference supplies the fresh cry count');
+    fixtureSendEstrus($db, $remapEnd, $queueStamp + 15, $gamets);
+    $record = fixtureSelect($db, $remapName);
+    check(($record['estrus']['actor_ref'] ?? null) === $newRef &&
+        ($record['estrus']['completed']['count'] ?? null) === 1 && $record['row']['refid'] === $oldRef,
+        'the exact Aylin reference pattern persists a completed encounter without changing the host row reference');
+    $skewed = ['ext_nsfw_npc_orgasm', (string) ($queueStamp + 100000015), (string) $gamets, $native[3]];
+    check(awwwEstrusPrepareCry($db, $skewed, awwwEstrusCryParse($skewed), $profile) !== null,
+        'native callback skew can put the same verified count shortly after End');
+    $scope = awwwEstrusCurrentScope($db, $native[1]);
+    $encounter = $record['estrus']['completed'];
+    check(empty($encounter['history_claimed']) &&
+        awwwEstrusPrompt($record['estrus'], $scope, time(), 300, 1800, $oldRef, null, null, $gamets) === '',
+        'a stale-reference encounter stays out of stock history and cannot enter a prompt without proof');
+    $tryRemapCry = static fn() => awwwEstrusClaimCry($db, $native, $remapCry, $remapName, $profile);
+    $proveRemap = static function (string $challenge, int $actorRef, string $mark = '81-1') use ($db, $remapped, $queueStamp, $gamets): void {
+        $proof = ['formid' => $actorRef, 'encounter_id' => $mark, 'kind' => 'proof', 'challenge' => $challenge] + $remapped;
+        fixtureSendEstrus($db, $proof, $queueStamp + 16, $gamets);
+    };
+    $wires = [];
+    $wrongFullRef = (int) hexdec('FE9DF80A') - 0x100000000;
+    check(fixtureAnswer($tryRemapCry, static fn($command, $challenge) => $proveRemap($challenge, $wrongFullRef), $wires) === null,
+        'another full ESL reference with the same local record ID cannot answer the cry proof');
+    $GLOBALS['HERIKA_NAME'] = $remapName;
+    $_GET['profile'] = $profile;
+    $prompt = static fn() => $GLOBALS['fixturePrompts']['awww_bridge_estrus']('character_bottom', [
+        'herika_name' => $remapName, 'game_request' => ['inputtext', (string) ($queueStamp + 18), (string) $gamets],
+    ]);
+    $rendered = fixtureAnswer($prompt, static fn($command, $challenge) => $proveRemap($challenge, $remapped['formid']), $wires);
+    check(str_contains($rendered, 'The encounter has ended.'), 'direct dialogue can recover the remapped actor’s verified aftermath');
+    $confirmed = fixtureAnswer($tryRemapCry, static function ($command, $challenge) use ($db, $proveRemap, $remapped, $newRef): void {
+        $proveRemap($challenge, $remapped['formid']);
+        // A legitimate profile refresh during the streamed round trip forces the CAS to retry.
+        $db->fetchOne('UPDATE public.core_npc_master SET refid = $1 WHERE id = 22', [$newRef]);
+    }, $wires);
+    check(($confirmed['source'] ?? null) === 'a Dwemer contraption' && ($confirmed['ended'] ?? null) === true &&
+        $tryRemapCry() === null && count($wires) === 3,
+        'the remapped cry is delivered after End and profile refresh, with one proof and one claim');
+
+    $nearEnd = ['ext_nsfw_npc_orgasm', (string) ($queueStamp + 100000015), (string) $gamets, $native[3]];
+    check(awwwEstrusPrepareCry($db, $nearEnd, awwwEstrusCryParse($nearEnd), $profile) === null,
+        'a late callback for the claimed count cannot duplicate the delivered cry');
+    $late = ['ext_nsfw_npc_orgasm', (string) ($queueStamp + 4000000015), (string) $gamets, $native[3]];
+    check(awwwEstrusPrepareCry($db, $late, awwwEstrusCryParse($late), $profile) === null,
+        'a native cry from after End does not attach to the previous scene');
+    $db->fetchOne("INSERT INTO public.eventlog (type, ts) VALUES ('init', $1)", [$queueStamp + 19]);
+    check($tryRemapCry() === null && $prompt() === '', 'ordinary reload retires the previously captured cry and marked aftermath');
+}
+
+// Nonblocking MAIN acquisition is not FIFO. A later verified count may run first.
+$reverseStamp = 100000000000;
+$reverse = ['encounter_id' => '82-1'] + $stableBase;
+fixtureSendEstrus($db, $reverse + array_diff_key($start, ['actor_id' => null]), $reverseStamp, $gamets);
+$reverseSample = $reverse + array_diff_key($sample, ['actor_id' => null]);
+fixtureSendEstrus($db, $reverseSample, $reverseStamp + 1, $gamets);
+$reverseEvent = ['name' => $queueName, 'set' => 'machine01'];
+$reverseProfile = md5($queueName);
+$firstRequest = ['ext_awww_estrus_cry', (string) ($reverseStamp + 2), (string) $gamets];
+$first = awwwEstrusPrepareCry($db, $firstRequest, $reverseEvent, $reverseProfile);
+$nextStamp = $reverseStamp + 31000000000;
+fixtureSendEstrus($db, ['seq' => 3, 'count' => 2] + $reverseSample, $nextStamp, $gamets);
+$secondRequest = ['ext_awww_estrus_cry', (string) ($nextStamp + 1), (string) $gamets];
+$second = awwwEstrusPrepareCry($db, $secondRequest, $reverseEvent, $reverseProfile);
+check($first !== null && $second !== null, 'both counts are independently verified at their own arrivals');
+if ($first !== null && $second !== null) {
+    $secondCry = awwwEstrusClaimCry($db, $secondRequest, $second, $queueName, $reverseProfile);
+    $firstCry = awwwEstrusClaimCry($db, $firstRequest, $first, $queueName, $reverseProfile);
+    check($secondCry !== null && $firstCry !== null &&
+        awwwEstrusClaimCry($db, $firstRequest, $first, $queueName, $reverseProfile) === null,
+        'a later cry acquiring MAIN first does not consume the previous verified count');
+}
 
 foreach ($failures as $label) {
     fwrite(STDERR, "FAIL $label\n");

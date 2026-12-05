@@ -6,6 +6,7 @@ require_once __DIR__ . '/estrus.php';
 const AWWW_ESTRUS_CRY_EVENT = 'ext_awww_estrus_cry';
 const AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS = 600;
 const AWWW_ESTRUS_CRY_MAX_AGE_SECONDS = 15;
+const AWWW_ESTRUS_CRY_MAX_CLAIMS = 64;
 // Both CHIM natives stamp their packets with the same nanosecond clock.
 const AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS = 3_000_000_000;
 
@@ -27,16 +28,52 @@ function awwwEstrusCryParse(#[SensitiveParameter] array $request): ?array
     return $scene === null ? null : ['name' => trim($parts[0]), 'set' => $scene[0]];
 }
 
-function awwwEstrusClaimCry(
+function awwwEstrusCrySnapshot(array $npc, array $scope, string $name): ?array
+{
+    if (($npc['npc_name'] ?? null) !== $name || !is_string($npc['refid'] ?? null)) {
+        return null;
+    }
+    $ref = awwwEstrusRef($npc['refid']);
+    $state = awwwEstrusDecodeState($npc['state']);
+    $npcId = (int) $npc['id'];
+    $actorId = str_starts_with($ref ?? '', 'FF') ?
+        awwwActorBound(awwwActorState($npc['identity'] ?? null), $scope, $npcId) : null;
+    if (($state['actor_id'] ?? null) !== $actorId) {
+        return null;
+    }
+    // A queued cry has its own freshness check at arrival. It can still be delivered after End.
+    $view = awwwEstrusPromptSnapshot($state, $scope, time(), PHP_INT_MAX, PHP_INT_MAX, $npc['refid'], $actorId);
+    if ($view === null || ($view['encounter']['load'] ?? null) !== $scope['load']) {
+        return null;
+    }
+    return $view + ['state' => $state, 'key' => [$npcId, $view['ref'], $view['encounter']['id'], $actorId]];
+}
+
+function awwwEstrusCryWasClaimed(array $encounter, int $count): bool
+{
+    // Old snapshots kept only the highest claimed count.
+    $floor = $encounter['cry_floor'] ?? $encounter['cry_count'] ?? 0;
+    return $count <= $floor || in_array($count, $encounter['cry_claims'] ?? [], true);
+}
+
+function awwwEstrusCryBeforeClose(array $encounter, int $stamp): bool
+{
+    $end = $encounter['ended_ts'] ?? null;
+    // The engine dispatches the orgasm and end callbacks independently.
+    return is_int($end) && $stamp - $end <= AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS;
+}
+
+function awwwEstrusPrepareCry(
     object $db,
     array $request,
     #[SensitiveParameter] array $event,
-    mixed $name,
     mixed $profile
-): ?string {
+): ?array {
+    $receivedAt = $_SERVER['REQUEST_TIME'] ?? time();
     $stamp = awwwEstrusTimestamp($request[1] ?? null, 1);
+    $name = $event['name'] ?? null;
     if ($stamp === null || awwwEstrusTimestamp($request[2] ?? null, 5) === null ||
-        !awwwEstrusName($name) || $name !== $event['name'] || $profile !== md5($name)) {
+        !awwwEstrusName($name) || $profile !== md5($name)) {
         return null;
     }
     $scope = awwwEstrusCurrentScope($db, $request[1]);
@@ -45,70 +82,116 @@ function awwwEstrusClaimCry(
     }
 
     $deadline = hrtime(true) + AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS * 1_000_000;
-    $activeSeconds = awwwEstrusDuration('active', AWWW_ESTRUS_ACTIVE_SECONDS);
-    $claim = null;
-    for ($attempt = 0; $attempt < 2; $attempt++) {
-        do {
-            $npc = awwwEstrusNpc($db, $name);
-            if (($npc['npc_name'] ?? null) !== $name || !is_string($npc['refid'] ?? null)) {
+    do {
+        $view = awwwEstrusCrySnapshot(awwwEstrusNpc($db, $name), $scope, $name);
+        if ($view !== null) {
+            $encounter = $view['encounter'];
+            if (($encounter['set'] ?? null) !== $event['set'] || !is_int($encounter['started_ts'] ?? null) ||
+                $encounter['started_ts'] > $stamp ||
+                (!$view['active'] && !awwwEstrusCryBeforeClose($encounter, $stamp))) {
                 return null;
             }
-            $state = awwwEstrusDecodeState($npc['state']);
-            $now = time();
-            $actorId = $state['actor_id'] ?? null;
-            $npcId = (int) $npc['id'];
-            $ref = awwwEstrusRef($npc['refid']);
-            $bound = str_starts_with($ref ?? '', 'FF') ?
-                awwwActorBound(awwwActorState($npc['identity'] ?? null), $scope, $npcId) : null;
-            if ($actorId !== $bound) {
-                return null;
-            }
-            $snapshot = awwwEstrusPromptSnapshot($state, $scope, $now, $activeSeconds, 0, $npc['refid'], $actorId);
-            if ($snapshot === null || !$snapshot['active']) {
-                return null;
-            }
-            $active = $snapshot['encounter'];
-            if (($active['set'] ?? null) !== $event['set'] || !is_int($active['started_ts'] ?? null) ||
-                $active['started_ts'] > $stamp || ($active['cry_ts'] ?? 0) >= $stamp) {
-                return null;
-            }
-            $count = $active['count'] ?? 0;
-            $candidate = [$npcId, $snapshot['ref'], $active['id'], $count, $actorId];
-            if ($claim !== null && $candidate !== $claim) {
-                return null;
-            }
-            $countStamp = $active['count_ts'] ?? 0;
+            $count = $encounter['count'] ?? 0;
+            $countStamp = $encounter['count_ts'] ?? 0;
             $gap = abs($countStamp - $stamp);
-            $previousStamp = $active['previous_count_ts'] ?? null;
+            $previousStamp = $encounter['previous_count_ts'] ?? null;
             if ($countStamp - $stamp > AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS ||
                 (is_int($previousStamp) && abs($previousStamp - $stamp) <= $gap)) {
                 return null;
             }
-            if ($count > ($active['cry_count'] ?? 0) && is_int($active['count_at'] ?? null) &&
+            $countAt = $encounter['count_at'] ?? null;
+            if (!awwwEstrusCryWasClaimed($encounter, $count) && is_int($countAt) &&
                 $gap <= AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS &&
-                $now - $active['count_at'] <= AWWW_ESTRUS_CRY_MAX_AGE_SECONDS) {
-                break;
+                abs($receivedAt - $countAt) <= AWWW_ESTRUS_CRY_MAX_AGE_SECONDS) {
+                return ['name' => $name, 'scope' => $scope, 'stamp' => $stamp, 'key' => $view['key'], 'count' => $count];
             }
-
-            // The OStim listener and ShARMAT can enqueue their callbacks in either order.
-            if ($attempt > 0 || hrtime(true) >= $deadline || connection_aborted()) {
-                return null;
-            }
-            usleep(50000);
-        } while (true);
-
-        if ($claim === null && str_starts_with($snapshot['ref'], 'FF') &&
-            !awwwEstrusRequestProof($name, $snapshot['ref'], $scope, $active['id'], $actorId, $npcId)) {
+        }
+        // The native callback can reach Apache before the passive count sample.
+        if (connection_aborted() || hrtime(true) >= $deadline) {
             return null;
         }
-        $claim = $candidate;
-        if (awwwEstrusCurrentScope($db, $request[1]) !== $scope ||
-            time() - $active['count_at'] > AWWW_ESTRUS_CRY_MAX_AGE_SECONDS) {
+        usleep(50000);
+    } while (true);
+}
+
+function awwwEstrusPulse(): bool
+{
+    if (!chimInteractionAllowed() || connection_aborted()) {
+        return false;
+    }
+    // An empty line keeps the native stream alive without queuing speech or a command.
+    echo "\r\n";
+    if (ob_get_level() > 0) {
+        @ob_flush();
+    }
+    flush();
+    return !connection_aborted();
+}
+
+function awwwEstrusWaitForMain(): bool
+{
+    $nextPulse = hrtime(true);
+    $locked = SemaphoreWait('MAIN', $GLOBALS['SEMAPHORES_TIMEOUT'] ?? 300, 1003, static function () use (&$nextPulse): bool {
+        $now = hrtime(true);
+        if ($now < $nextPulse) {
+            return !connection_aborted();
+        }
+        $nextPulse = $now + 5_000_000_000;
+        return awwwEstrusPulse();
+    });
+    // Detect a disconnect since the last pulse and reset the client's idle clock for generation.
+    return $locked && awwwEstrusPulse();
+}
+
+function awwwEstrusClaimCry(
+    object $db,
+    array $request,
+    #[SensitiveParameter] array $prepared,
+    mixed $name,
+    mixed $profile
+): ?array {
+    $stamp = awwwEstrusTimestamp($request[1] ?? null, 1);
+    $scope = $prepared['scope'];
+    if (!awwwEstrusName($name) || $name !== $prepared['name'] || $stamp !== $prepared['stamp'] ||
+        $profile !== md5($name) || awwwEstrusCurrentScope($db, $request[1]) !== $scope || connection_aborted()) {
+        return null;
+    }
+
+    $count = $prepared['count'];
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        $npc = awwwEstrusNpc($db, $name);
+        $view = awwwEstrusCrySnapshot($npc, $scope, $name);
+        if (($view['key'] ?? null) !== $prepared['key']) {
+            return null;
+        }
+        $encounter = $view['encounter'];
+        if (($encounter['count'] ?? 0) < $count || awwwEstrusCryWasClaimed($encounter, $count) ||
+            (!$view['active'] && !awwwEstrusCryBeforeClose($encounter, $stamp))) {
+            return null;
+        }
+        [$npcId, $ref, $mark, $actorId] = $view['key'];
+        if ($attempt === 0 && (str_starts_with($ref, 'FF') || isset($encounter['registered_ref'])) &&
+            !awwwEstrusRequestProof($name, $ref, $scope, $mark, $actorId, $npcId)) {
+            return null;
+        }
+        if (awwwEstrusCurrentScope($db, $request[1]) !== $scope || !chimInteractionAllowed() || connection_aborted()) {
             return null;
         }
 
-        $state['active']['cry_count'] = $count;
-        $state['active']['cry_ts'] = $stamp;
+        $slot = $view['active'] ? 'active' : 'completed';
+        $state = $view['state'];
+        $claims = $encounter['cry_claims'] ?? [];
+        $floor = $encounter['cry_floor'] ?? $encounter['cry_count'] ?? 0;
+        $claims[] = $count;
+        if (count($claims) > AWWW_ESTRUS_CRY_MAX_CLAIMS) {
+            sort($claims, SORT_NUMERIC);
+            $floor = array_shift($claims);
+        }
+        // MAIN acquisition is not FIFO. A later cry cannot spend an earlier verified count.
+        $state[$slot]['cry_floor'] = $floor;
+        $state[$slot]['cry_claims'] = $claims;
+        $state[$slot]['cry_count'] = max($encounter['cry_count'] ?? 0, $count);
+        $state[$slot]['cry_ts'] = max($encounter['cry_ts'] ?? 0, $stamp);
         $outcome = awwwEstrusCommit($db, $npc, $state, $scope['init_id'] ?? null);
         if ($outcome === 'conflict') {
             continue;
@@ -117,7 +200,10 @@ function awwwEstrusClaimCry(
             error_log('awww_bridge estrus_cry_unconfirmed');
             return null;
         }
-        return awwwEstrusCurrentScope($db, $request[1]) === $scope ? awwwEstrusSource($event['set']) : null;
+        if (awwwEstrusCurrentScope($db, $request[1]) !== $scope) {
+            return null;
+        }
+        return ['source' => awwwEstrusSource($encounter['set']), 'ended' => !$view['active']];
     }
     return null;
 }
