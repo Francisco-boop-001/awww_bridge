@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/estrus_proof.php';
+require_once __DIR__ . '/actor_identity.php';
 
 const AWWW_ESTRUS_EVENT = 'ext_passive_awww_estrus';
 const AWWW_ESTRUS_ACTIVE_SECONDS = 300;
@@ -82,10 +83,17 @@ function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
     if (($event['v'] ?? null) !== ($dynamic ? 2 : 1)) {
         return null;
     }
+    if (array_key_exists('actor_id', $event)) {
+        $actorId = awwwActorId($event['actor_id']);
+        if (!$dynamic || $actorId === null) {
+            return null;
+        }
+        $event['actor_id'] = $actorId;
+    }
     if ($kind === 'proof') {
         $challenge = $event['challenge'] ?? null;
         if (!$dynamic || !is_string($challenge) || preg_match('/\A[0-9a-f]{32}\z/', $challenge) !== 1 ||
-            array_diff(array_keys($event), ['v', 'kind', 'encounter_id', 'name', 'formid', 'challenge']) !== []) {
+            array_diff(array_keys($event), ['v', 'kind', 'encounter_id', 'name', 'formid', 'challenge', 'actor_id']) !== []) {
             return null;
         }
         return $event;
@@ -98,7 +106,7 @@ function awwwEstrusParse(#[SensitiveParameter] array $request): ?array
         'sample' => ['scene', 'count'],
         'end' => ['scene', 'count', 'escape_started'],
     };
-    if (array_diff(array_keys($event), ['v', 'kind', 'encounter_id', 'seq', 'name', 'formid', ...$allowedFacts]) !== [] ||
+    if (array_diff(array_keys($event), ['v', 'kind', 'encounter_id', 'seq', 'name', 'formid', 'actor_id', ...$allowedFacts]) !== [] ||
         (array_key_exists('count', $event) && (!is_int($event['count']) || $event['count'] < 0 || $event['count'] > 2147483647)) ||
         (array_key_exists('set', $event) && !in_array($event['set'], [...AWWW_ESTRUS_LONG_SETS, ...AWWW_ESTRUS_SHORT_SETS], true)) ||
         (array_key_exists('scene', $event) && (!is_string($event['scene']) || strlen($event['scene']) > 48)) ||
@@ -167,8 +175,10 @@ function awwwEstrusAdvance(
     if ($actorRef === null || ($dynamic && ($event['v'] ?? null) !== 2) || $event['kind'] === 'proof') {
         return null;
     }
-    $sameActor = ($previous['v'] ?? null) === 2 && ($previous['actor_ref'] ?? null) === $actorRef &&
-        ($previous['character'] ?? null) === $scope['character'];
+    $actorId = $event['actor_id'] ?? null;
+    $sameActor = ($previous['v'] ?? null) === 2 && ($previous['character'] ?? null) === $scope['character'] &&
+        ($previous['actor_id'] ?? null) === $actorId &&
+        ($actorId !== null || ($previous['actor_ref'] ?? null) === $actorRef);
     $active = $sameActor ? ($previous['active'] ?? null) : null;
     $completed = $sameActor ? ($previous['completed'] ?? null) : null;
     $cursor = $sameActor ? ($previous['cursor'] ?? null) : null;
@@ -182,7 +192,7 @@ function awwwEstrusAdvance(
             return null;
         }
         $cursor = ['load' => $scope['load'], 'nonce' => $event['nonce'], 'counter' => $event['counter']];
-        if ($dynamic) {
+        if ($dynamic && $actorId === null) {
             $completed = null;
         }
         $active = ['id' => $event['encounter_id'], 'load' => $scope['load'], 'set' => $event['set'] ?? null,
@@ -217,8 +227,12 @@ function awwwEstrusAdvance(
         $completed['history_claimed'] = !$dynamic;
         $active = null;
     }
-    return ['v' => 2, 'actor_ref' => $actorRef, 'character' => $scope['character'],
+    $next = ['v' => 2, 'actor_ref' => $actorRef, 'character' => $scope['character'],
         'active' => $active, 'completed' => $completed, 'cursor' => $cursor];
+    if ($actorId !== null) {
+        $next['actor_id'] = $actorId;
+    }
+    return $next;
 }
 
 function awwwEstrusEncounterPrompt(array $state, bool $active): string
@@ -440,20 +454,27 @@ function awwwEstrusPromptSnapshot(
     int $now,
     int $activeSeconds,
     int $aftermathSeconds,
-    string $npcRef
+    string $npcRef,
+    ?string $actorId = null
 ): ?array {
     $actorRef = awwwEstrusRef($npcRef);
-    if ($actorRef === null || ($state['v'] ?? null) !== 2 || ($state['actor_ref'] ?? null) !== $actorRef ||
+    $storedRef = awwwEstrusRef($state['actor_ref'] ?? null);
+    $owner = $state['actor_id'] ?? null;
+    $bound = $owner !== null && $owner === $actorId && str_starts_with($actorRef ?? '', 'FF') &&
+        str_starts_with($storedRef ?? '', 'FF');
+    if ($actorRef === null || $storedRef === null || ($state['v'] ?? null) !== 2 ||
+        ($owner !== null && !$bound) || (!$bound && $storedRef !== $actorRef) ||
         ($state['character'] ?? null) !== $scope['character']) {
         return null;
     }
     $encounter = $state['active'] ?? null;
-    if (($encounter['load'] ?? null) === $scope['load'] && awwwEstrusFresh($encounter, $now, $activeSeconds)) {
+    if ($storedRef === $actorRef && ($encounter['load'] ?? null) === $scope['load'] &&
+        awwwEstrusFresh($encounter, $now, $activeSeconds)) {
         return ['encounter' => $encounter, 'active' => true, 'ref' => $actorRef];
     }
     $encounter = $state['completed'] ?? null;
     if (!awwwEstrusFresh($encounter, $now, $aftermathSeconds) ||
-        (str_starts_with($actorRef, 'FF') && ($encounter['load'] ?? null) !== $scope['load'])) {
+        (str_starts_with($actorRef, 'FF') && !$bound && ($encounter['load'] ?? null) !== $scope['load'])) {
         return null;
     }
     return ['encounter' => $encounter, 'active' => false, 'ref' => $actorRef];
@@ -466,16 +487,22 @@ function awwwEstrusPrompt(
     int $activeSeconds,
     int $aftermathSeconds,
     string $npcRef,
-    ?string $actorMark = null
+    ?string $actorMark = null,
+    ?string $actorId = null,
+    ?int $gamets = null
 ): string {
-    $snapshot = awwwEstrusPromptSnapshot($state, $scope, $now, $activeSeconds, $aftermathSeconds, $npcRef);
+    $snapshot = awwwEstrusPromptSnapshot($state, $scope, $now, $activeSeconds, $aftermathSeconds, $npcRef, $actorId);
     if ($snapshot === null) {
         return '';
     }
     $encounter = $snapshot['encounter'];
-    if (str_starts_with($snapshot['ref'], 'FF') &&
-        ($actorMark === null || $actorMark !== ($encounter['id'] ?? null))) {
-        return '';
+    if (str_starts_with($snapshot['ref'], 'FF')) {
+        $owner = $state['actor_id'] ?? null;
+        if ($owner !== $actorId ||
+            (($owner === null || $snapshot['active'] || $actorMark !== null) && $actorMark !== ($encounter['id'] ?? null)) ||
+            ($actorId !== null && ($gamets === null || ($encounter['gamets'] ?? PHP_INT_MAX) > $gamets))) {
+            return '';
+        }
     }
     $reaction = $snapshot['active'] && ($encounter['count'] ?? 0) > 0
         ? ' Any involuntary cry goes into the air and has no addressee. Reply normally if someone speaks to you.'
@@ -550,7 +577,9 @@ function awwwEstrusNpc(object $db, #[SensitiveParameter] string $name): array
             WHERE npc_name = $1
             LIMIT 2
         )
-        SELECT npc.id, npc.npc_name, npc.refid, (npc.plugin_extended_data -> 'awww_estrus')::text AS state
+        SELECT npc.id, npc.npc_name, npc.refid, (npc.plugin_extended_data -> 'awww_estrus')::text AS state,
+               (npc.plugin_extended_data -> 'awww_actor_identity')::text AS identity,
+               (npc.plugin_extended_data -> 'awww_ff_touch')::text AS touch
         FROM named npc
         JOIN public.core_profiles profile ON profile.id = npc.profile_id
         WHERE (SELECT count(*) FROM named) = 1
@@ -584,13 +613,18 @@ function awwwEstrusCommit(
         $parameters[] = $initId;
     }
 
+    $identityGuard = '';
+    if (str_starts_with(awwwEstrusRef($npc['refid'] ?? null) ?? '', 'FF')) {
+        $parameters[] = $npc['identity'] ?? null;
+        $identityGuard = "AND (plugin_extended_data -> 'awww_actor_identity') IS NOT DISTINCT FROM " . '$' . count($parameters) . '::jsonb';
+    }
     $row = $db->fetchOne(<<<SQL
         WITH changed AS (
             UPDATE public.core_npc_master
             SET plugin_extended_data = jsonb_set(COALESCE(plugin_extended_data, '{}'::jsonb), '{awww_estrus}', \$1::jsonb)
             WHERE id = \$2 AND npc_name = \$3 AND refid = \$4
                 AND (plugin_extended_data -> 'awww_estrus') IS NOT DISTINCT FROM \$5::jsonb
-                $loadGuard
+                $loadGuard $identityGuard
             RETURNING id
         )
         SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'applied' ELSE 'conflict' END AS outcome
@@ -626,14 +660,23 @@ function awwwEstrusHandle(
     Closure $writeHistory
 ): void {
     $actorRef = sprintf('%08X', $event['formid'] & 0xffffffff);
-    if ($event['kind'] === 'proof') {
-        awwwEstrusAcceptProof($event['challenge'], $event['name'], $actorRef, $scope, $event['encounter_id']);
-        return;
-    }
+    $dynamic = str_starts_with($actorRef, 'FF');
     for ($attempt = 0; $attempt < 2; $attempt++) {
         $npc = awwwEstrusNpc($db, $event['name']);
         if (($npc['npc_name'] ?? null) !== $event['name'] || awwwEstrusRef($npc['refid'] ?? null) !== $actorRef) {
             return;
+        }
+        $npcId = (int) $npc['id'];
+        $bound = $dynamic ? awwwActorBound(awwwActorState($npc['identity'] ?? null), $scope, $npcId) : null;
+        if ($bound !== null && $bound !== ($event['actor_id'] ?? null)) {
+            return;
+        }
+        if ($event['kind'] === 'proof') {
+            awwwEstrusAcceptProof($event['challenge'], $event['name'], $actorRef, $scope, $event['encounter_id'], $bound, $npcId);
+            return;
+        }
+        if ($bound === null) {
+            unset($event['actor_id']);
         }
         $next = awwwEstrusAdvance(awwwEstrusDecodeState($npc['state']), $scope, $event, $now);
         if ($next === null) {
@@ -646,7 +689,7 @@ function awwwEstrusHandle(
         }
         if ($outcome !== 'applied') {
             error_log('awww_bridge estrus_write_unconfirmed');
-        } elseif ($event['kind'] === 'end' && !str_starts_with($actorRef, 'FF')) {
+        } elseif ($event['kind'] === 'end' && !$dynamic) {
             if ($initId !== null && awwwEstrusCurrentScope($db, (string) $event['ts']) !== $scope) {
                 return;
             }

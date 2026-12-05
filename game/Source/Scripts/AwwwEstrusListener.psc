@@ -15,6 +15,12 @@ Float recoverAfter
 Int loadNonce
 Int encounterNumber
 Int eventSequence
+Bool startSubmitted
+String closingEncounter
+Bool sendingClose
+Actor queuedActor
+Int queuedType
+Int queuedSet
 
 Event OnInit()
     InitializeAndReset()
@@ -57,7 +63,10 @@ Bool Function CanSend()
     Return dependenciesReady && sendEnabled != None && sendEnabled.GetValue() == 1.0
 EndFunction
 
-Function ClearEncounter()
+Function ClearEncounter(Bool keepQueued = False)
+    If !keepQueued
+        queuedActor = None
+    EndIf
     If recoverAfter > 0.0
         UnregisterForUpdate()
     EndIf
@@ -72,21 +81,35 @@ Function ClearEncounter()
     latestScene = ""
     highestCount = -1
     eventSequence = 0
+    startSubmitted = False
+    closingEncounter = ""
+    sendingClose = False
 EndFunction
 
 Event OnEstrusStarted(Form akTarget, Int aiType, Int aiSetNum)
+    StartEncounter(akTarget as Actor, aiType, aiSetNum)
+EndEvent
+
+Function StartEncounter(Actor who, Int aiType, Int aiSetNum)
     If !CanSend()
         ClearEncounter()
         Return
     EndIf
-    Actor who = akTarget as Actor
     If who == None || who == Game.GetPlayer()
         Return
     EndIf
+    Bool owns = targetActor != None && OwnsThread()
+    If closingEncounter != ""
+        ; Hand off the confirmed terminal before binding the next OStim thread.
+        queuedType = aiType
+        queuedSet = aiSetNum
+        queuedActor = who
+        Return
+    EndIf
+    If owns
+        Return
+    EndIf
     If targetActor != None
-        If OwnsThread()
-            Return
-        EndIf
         ClearEncounter()
     EndIf
 
@@ -98,28 +121,59 @@ Event OnEstrusStarted(Form akTarget, Int aiType, Int aiSetNum)
     targetName = name
     encounterNumber += 1
     encounter = loadNonce + "-" + encounterNumber
+    String starting = encounter
     String setName = ExpectedSet(aiType, aiSetNum)
     If setName == ""
         ClearEncounter()
         Return
     EndIf
     expectedPrefix = "estrus_" + setName + "_"
-    TryBind()
+    TryBind(who, starting)
+    If encounter != starting
+        Return
+    EndIf
     If targetThread < 0
         ClearEncounter()
         Return
     EndIf
     If IsDynamicRef(who.GetFormID())
-        If AIAgentFunctions.getAgentByName(name) != who || !WriteActorMark(who)
-            ClearEncounter()
+        If AIAgentFunctions.getAgentByName(name) != who || !WriteActorMark(who, starting)
+            If encounter == starting
+                ClearEncounter(True)
+                StartQueuedEncounter()
+            EndIf
             Return
         EndIf
     EndIf
-    Emit("start", ",\"set\":\"" + setName + "\"")
-    If !pendingScene
-        SampleThread()
+    String payload = BuildPacket(starting, "start", ",\"set\":\"" + setName + "\"")
+    If encounter != starting
+        Return
     EndIf
-EndEvent
+    If payload == ""
+        ClearEncounter(True)
+        StartQueuedEncounter()
+        Return
+    EndIf
+    SendPacket(payload)
+    If encounter == starting
+        startSubmitted = True
+        If closingEncounter == starting
+            SubmitClose(starting)
+        ElseIf !pendingScene
+            SampleThread()
+        EndIf
+    EndIf
+EndFunction
+
+Function StartQueuedEncounter()
+    Actor who = queuedActor
+    Int sceneType = queuedType
+    Int setNumber = queuedSet
+    queuedActor = None
+    If who != None
+        StartEncounter(who, sceneType, setNumber)
+    EndIf
+EndFunction
 
 Event OnEstrusEnded(Form akTarget, Bool abEscaped)
     If !CanSend()
@@ -130,13 +184,14 @@ Event OnEstrusEnded(Form akTarget, Bool abEscaped)
         Return
     EndIf
     ; This event can arrive before OStim stops, and carries no thread instance.
-    If OwnsThread()
+    String ending = encounter
+    If OwnsThread() && encounter == ending
         If abEscaped
             escapeObserved = True
         EndIf
         SampleThread()
     EndIf
-    If recoverAfter == 0.0
+    If encounter == ending && recoverAfter == 0.0
         recoverAfter = Utility.GetCurrentRealTime() + 3.0
         RegisterForSingleUpdate(3.0)
     EndIf
@@ -147,16 +202,25 @@ Event OnUpdate()
         ClearEncounter()
         Return
     EndIf
-    If recoverAfter == 0.0
+    String recovering = encounter
+    Float recovery = recoverAfter
+    If recovery == 0.0 || closingEncounter != ""
         Return
     EndIf
-    Float remaining = recoverAfter - Utility.GetCurrentRealTime()
+    Float remaining = recovery - Utility.GetCurrentRealTime()
+    If encounter != recovering || recoverAfter != recovery || closingEncounter != ""
+        Return
+    EndIf
     If remaining > 0.0
         RegisterForSingleUpdate(remaining)
         Return
     EndIf
+    Bool stillOwnsThread = OwnsThread()
+    If encounter != recovering || recoverAfter != recovery || closingEncounter != ""
+        Return
+    EndIf
     recoverAfter = 0.0
-    If !OwnsThread()
+    If !stillOwnsThread
         ClearEncounter()
     EndIf
 EndEvent
@@ -169,27 +233,53 @@ Event OnThreadEnded(String eventName, String data, Float threadId, Form sender)
     If targetActor == None || targetThread < 0 || threadId != targetThread as Float
         Return
     EndIf
+    String closing = encounter
+    String tag = EncounterTag()
+    Actor who = targetActor
     String[] tags = OJSON.GetMetadata(data)
     Actor[] roster = OJSON.GetActors(data)
-    If tags == None || tags.Find(EncounterTag()) < 0 || roster == None || roster.Find(targetActor) < 0
+    If tags == None || tags.Find(tag) < 0 || roster == None || roster.Find(who) < 0
         Return
     EndIf
     String scene = OJSON.GetScene(data)
     Bool verifiedScene = expectedPrefix != "" && MatchesSet(scene) && SafeWireString(scene, 48)
+    If encounter != closing || closingEncounter != ""
+        Return
+    EndIf
     If verifiedScene
         RecordScene(scene)
     EndIf
-    CloseVerifiedEncounter()
+    CloseVerifiedEncounter(closing)
 EndEvent
 
-Function CloseVerifiedEncounter()
+Function CloseVerifiedEncounter(String closing)
+    If encounter != closing || closingEncounter != ""
+        Return
+    EndIf
+    closingEncounter = closing
+    If startSubmitted
+        SubmitClose(closing)
+    EndIf
+EndFunction
+
+Function SubmitClose(String closing)
+    If encounter != closing || closingEncounter != closing || sendingClose
+        Return
+    EndIf
+    sendingClose = True
     String facts = ObservedFacts()
     If escapeObserved
         facts += ",\"escape_started\":true"
     EndIf
-    String payload = BuildPacket("end", facts)
-    ClearEncounter()
+    String payload = BuildPacket(closing, "end", facts)
+    If encounter != closing
+        Return
+    EndIf
     SendPacket(payload)
+    If encounter == closing
+        ClearEncounter(True)
+        StartQueuedEncounter()
+    EndIf
 EndFunction
 
 Event OnThreadSceneChanged(String eventName, String sceneId, Float threadId, Form sender)
@@ -212,18 +302,20 @@ Event OnOrgasm(String eventName, String sceneId, Float threadId, Form sender)
     EndIf
 EndEvent
 
-Function TryBind()
-    Int id = OActor.GetThreadID(targetActor)
-    If id < 0 || !OThread.HasMetadata(id, "estrus") || !IncludesActor(id, targetActor)
+Function TryBind(Actor who, String starting)
+    Int id = OActor.GetThreadID(who)
+    If id < 0 || !OThread.HasMetadata(id, "estrus") || !IncludesActor(id, who)
         Return
     EndIf
     String scene = OThread.GetScene(id)
-    If scene != "" && !MatchesSet(scene)
+    If encounter != starting || (scene != "" && !MatchesSet(scene))
         Return
     EndIf
-    OThread.AddMetadata(id, EncounterTag())
-    targetThread = id
-    pendingScene = scene == ""
+    OThread.AddMetadata(id, "awww_estrus_" + starting)
+    If encounter == starting
+        targetThread = id
+        pendingScene = scene == ""
+    EndIf
 EndFunction
 
 Bool Function IncludesActor(Int id, Actor who)
@@ -251,25 +343,30 @@ Bool Function MatchesSet(String scene)
 EndFunction
 
 Function SampleThread()
-    If expectedPrefix == ""
+    If expectedPrefix == "" || !startSubmitted || closingEncounter != ""
         Return
     EndIf
-    If !OwnsThread()
+    String sampling = encounter
+    Actor who = targetActor
+    Int thread = targetThread
+    If !OwnsThread() || encounter != sampling
         Return
     EndIf
-    String scene = OThread.GetScene(targetThread)
-    If scene == ""
+    String scene = OThread.GetScene(thread)
+    If scene == "" || encounter != sampling
         Return
     EndIf
     If !MatchesSet(scene) || !SafeWireString(scene, 48)
-        expectedPrefix = ""
+        If encounter == sampling
+            expectedPrefix = ""
+        EndIf
         Return
     EndIf
-    Int count = OActor.GetTimesClimaxed(targetActor)
-    If !OwnsThread()
+    Int count = OActor.GetTimesClimaxed(who)
+    If !OwnsThread() || encounter != sampling
         Return
     EndIf
-    If OThread.GetScene(targetThread) != scene
+    If OThread.GetScene(thread) != scene || encounter != sampling || closingEncounter != ""
         Return
     EndIf
     pendingScene = False
@@ -280,7 +377,7 @@ Function SampleThread()
     If count > highestCount
         highestCount = count
     EndIf
-    Emit("sample", ObservedFacts())
+    Emit(sampling, "sample", ObservedFacts())
 EndFunction
 
 Function RecordScene(String scene)
@@ -317,17 +414,20 @@ Bool Function IsDynamicRef(Int formId) Global
     Return formId >= -16777216 && formId < 0
 EndFunction
 
-Bool Function WriteActorMark(Actor who)
+Bool Function WriteActorMark(Actor who, String starting)
     ; Each rank is a base-128 digit. The last rank commits both numbers.
+    Int nonce = loadNonce
+    Int count = encounterNumber
     Faction lastRank = Game.GetFormFromFile(0x0000080B, "AwwwCHIMBridge.esp") as Faction
-    If lastRank == None || loadNonce < 1 || encounterNumber < 1
+    If lastRank == None || encounter != starting || nonce < 1 || count < 1
         Return False
     EndIf
     who.RemoveFromFaction(lastRank)
     If who.IsInFaction(lastRank)
         Return False
     EndIf
-    Return WriteMarkerNumber(who, 0x00000802, loadNonce) && WriteMarkerNumber(who, 0x00000807, encounterNumber) && ReadActorMark(who) == encounter
+    Return WriteMarkerNumber(who, 0x00000802, nonce) && encounter == starting && \
+        WriteMarkerNumber(who, 0x00000807, count) && ReadActorMark(who) == starting && encounter == starting
 EndFunction
 
 Bool Function WriteMarkerNumber(Actor who, Int firstForm, Int value) Global
@@ -390,26 +490,39 @@ Bool Function SafeWireString(String value, Int limit) Global
     Return True
 EndFunction
 
-Function Emit(String kind, String facts)
-    If !CanSend() || targetActor == None
-        Return
+Function Emit(String expectedEncounter, String kind, String facts)
+    If CanSend()
+        SendPacket(BuildPacket(expectedEncounter, kind, facts))
     EndIf
-    SendPacket(BuildPacket(kind, facts))
 EndFunction
 
-String Function BuildPacket(String kind, String facts)
-    Int formId = targetActor.GetFormID()
+String Function BuildPacket(String expectedEncounter, String kind, String facts)
+    Actor who = targetActor
+    String name = targetName
+    If who == None || encounter != expectedEncounter || (closingEncounter != "" && kind == "sample")
+        Return ""
+    EndIf
+    eventSequence += 1
+    Int sequence = eventSequence
+    Int formId = who.GetFormID()
     Int version = 1
+    String identity = ""
     If IsDynamicRef(formId)
-        If ReadActorMark(targetActor) != encounter
+        String actorId = AwwwActorIdentity.ReadId(who)
+        If ReadActorMark(who) != expectedEncounter
             Return ""
         EndIf
         version = 2
+        If actorId != ""
+            identity = ",\"actor_id\":\"" + actorId + "\""
+        EndIf
     EndIf
-    eventSequence += 1
-    Return "{\"v\":" + version + ",\"kind\":\"" + kind + "\",\"encounter_id\":\"" + encounter + \
-        "\",\"seq\":" + eventSequence + ",\"formid\":" + formId + \
-        ",\"name\":\"" + targetName + "\"" + facts + "}"
+    If encounter != expectedEncounter || targetActor != who || targetName != name || (closingEncounter != "" && kind == "sample")
+        Return ""
+    EndIf
+    Return "{\"v\":" + version + ",\"kind\":\"" + kind + "\",\"encounter_id\":\"" + expectedEncounter + \
+        "\",\"seq\":" + sequence + ",\"formid\":" + formId + \
+        ",\"name\":\"" + name + "\"" + identity + facts + "}"
 EndFunction
 
 Function SendPacket(String payload)
@@ -420,6 +533,19 @@ EndFunction
 
 Function SendPassive(String payload) Global
     AIAgentFunctions.logMessage(payload, "ext_passive_awww_estrus")
+EndFunction
+
+Bool Function IsActiveForPairing(Actor who) Global
+    Quest bridge = Game.GetFormFromFile(0x00000800, "AwwwCHIMBridge.esp") as Quest
+    If bridge == None
+        Return False
+    EndIf
+    AwwwEstrusListener listener = bridge.GetAlias(0) as AwwwEstrusListener
+    Return listener != None && listener.OwnsActorEncounter(who)
+EndFunction
+
+Bool Function OwnsActorEncounter(Actor who)
+    Return targetActor == who && OwnsThread() && targetActor == who
 EndFunction
 
 Function DispatchExternalCommand(String npcName, String fullCommand, String challenge) Global
@@ -451,9 +577,15 @@ Function DispatchExternalCommand(String npcName, String fullCommand, String chal
         Return
     EndIf
     String mark = listener.ReadActorMark(responder)
-    If mark == ""
+    String actorId = AwwwActorIdentity.ReadId(responder)
+    If mark == "" || !responder.Is3DLoaded() || responder.IsDead() || AIAgentFunctions.getAgentByName(npcName) != responder || \
+        listener.ReadActorMark(responder) != mark
         Return
     EndIf
+    String identity = ""
+    If actorId != ""
+        identity = ",\"actor_id\":\"" + actorId + "\""
+    EndIf
     SendPassive("{\"v\":2,\"kind\":\"proof\",\"challenge\":\"" + challenge + "\",\"encounter_id\":\"" + mark + \
-        "\",\"formid\":" + formId + ",\"name\":\"" + responder.GetDisplayName() + "\"}")
+        "\",\"formid\":" + formId + ",\"name\":\"" + npcName + "\"" + identity + "}")
 EndFunction

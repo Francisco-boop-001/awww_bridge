@@ -78,7 +78,7 @@ foreach ($mod in 'AIAgent.esp', 'EstrusOStim.esp', 'OStim.esp') {
     Assert-Bridge ($source.Contains('Game.IsPluginInstalled("' + $mod + '")')) "Missing optional dependency guard for $mod"
 }
 Assert-Bridge ($source -match 'SKSE\.GetPluginVersion\("OStim"\)\s*>=\s*0x07030053') 'Bind only to a supported OStim API'
-foreach ($event in 'OnEstrusStarted', 'OnEstrusEnded', 'OnThreadSceneChanged', 'OnOrgasm') {
+foreach ($event in 'OnEstrusEnded', 'OnThreadSceneChanged', 'OnOrgasm') {
     $body = Get-PapyrusBody 'Event' $event
     Assert-Bridge ($body -match '^\s*If !CanSend\(\)') "$event must check the enable gate first"
 }
@@ -92,32 +92,59 @@ Assert-Bridge ($init -match 'RegisterForModEvent\("ostim_thread_end",\s*"OnThrea
 $orgasm = Get-PapyrusBody 'Event' 'OnOrgasm'
 Assert-Bridge ($orgasm -match 'threadId\s*==\s*targetThread as Float' -and $orgasm -match 'sender\s*==\s*targetActor') 'Orgasm sampling must match both thread and actor'
 $bind = Get-PapyrusBody 'Function' 'TryBind'
-Assert-Bridge ($bind -match 'OThread\.AddMetadata\(id,\s*EncounterTag\(\)\)') 'Include the encounter marker in the teardown event'
-$actorStart = Get-PapyrusBody 'Event' 'OnEstrusStarted'
-Assert-Bridge ($actorStart -match 'TryBind\(\)' -and $actorStart -match 'If\s+targetThread\s*<\s*0\s+ClearEncounter\(\)\s+Return\s+EndIf' -and $actorStart -notmatch 'Emit\("start",\s*""\)') 'Start events require a verified set and bound thread'
+Assert-Bridge ($bind -match 'OThread\.AddMetadata\(id,\s*"awww_estrus_"\s*\+\s*starting\)') 'Include the encounter marker in the teardown event'
+$actorStartEvent = Get-PapyrusBody 'Event' 'OnEstrusStarted'
+$actorStart = Get-PapyrusBody 'Function' 'StartEncounter'
+Assert-Bridge ($actorStartEvent -match 'StartEncounter\(akTarget as Actor' -and $actorStart -match '^\s*If !CanSend\(\)') 'Send the native start through the guarded encounter entry point'
+Assert-Bridge ($actorStart -match 'TryBind\(who,\s*starting\)' -and $actorStart -match 'If\s+targetThread\s*<\s*0\s+ClearEncounter\(\)\s+Return\s+EndIf' -and $actorStart -notmatch 'Emit\("start",\s*""\)') 'Start events require a verified set and bound thread'
 $actorEnd = Get-PapyrusBody 'Event' 'OnEstrusEnded'
 Assert-Bridge ($actorEnd -notmatch 'Emit\(' -and $actorEnd -match 'RegisterForSingleUpdate\(') 'Actor-only end may schedule recovery and cannot emit a close'
 Assert-Bridge ($actorEnd -match '(?is)If OwnsThread\(\).*?If abEscaped\s+escapeObserved\s*=\s*True\s+EndIf') 'abEscaped may set escapeObserved only inside OwnsThread()'
 $threadEnd = Get-PapyrusBody 'Event' 'OnThreadEnded'
 Assert-Bridge ($threadEnd -match '^\s*If !CanSend\(\)' -and $threadEnd -match 'OJSON\.GetMetadata\(data\)' -and
     $threadEnd -match 'OJSON\.GetActors\(data\)' -and $threadEnd -match 'EncounterTag\(\)' -and
-    $threadEnd -match 'CloseVerifiedEncounter\(\)' -and $threadEnd -notmatch 'If pendingScene') 'Teardown must verify its marker and actor roster and always close a bound encounter'
+    $threadEnd -match 'CloseVerifiedEncounter\(closing\)' -and $threadEnd -notmatch 'If pendingScene') 'Teardown must verify its marker and actor roster and always close a bound encounter'
 $update = Get-PapyrusBody 'Event' 'OnUpdate'
 Assert-Bridge ($update -match 'ClearEncounter\(' -and $update -notmatch 'Emit\(') 'Recovery can clear local state without fabricating a close'
-$finish = Get-PapyrusBody 'Function' 'CloseVerifiedEncounter'
-Assert-Bridge ($finish -match '(?s)ClearEncounter\(\).*SendPacket\(') 'Retire the encounter before sending its single terminal packet'
+$close = Get-PapyrusBody 'Function' 'CloseVerifiedEncounter'
+$finish = Get-PapyrusBody 'Function' 'SubmitClose'
+Assert-Bridge ($close -match '(?s)closingEncounter = closing.*If startSubmitted.*SubmitClose\(closing\)' -and
+    $actorStart -match '(?s)SendPacket\(payload\).*startSubmitted = True.*closingEncounter == starting.*SubmitClose\(starting\)' -and
+    $update -match '(?s)OwnsThread\(\).*closingEncounter != "".*ClearEncounter\(\)') 'Send a queued terminal packet after start and protect it from recovery'
+Assert-Bridge ($finish -match '(?s)BuildPacket\(closing,\s*"end",\s*facts\).*encounter != closing.*SendPacket\(payload\).*encounter == closing.*ClearEncounter\(True\).*StartQueuedEncounter\(\)') 'Hand off the single verified terminal before clearing and binding a successor'
+$queued = Get-PapyrusBody 'Function' 'StartQueuedEncounter'
+Assert-Bridge ($actorStart -match '(?s)If closingEncounter != "".*queuedActor = who\s+Return\s+EndIf.*ClearEncounter\(\)' -and
+    $queued -match '(?s)Actor who = queuedActor.*queuedActor = None.*StartEncounter\(who, sceneType, setNumber\)') 'A back-to-back start on a second actor waits for the original close and then rechecks OStim ownership'
 $sample = Get-PapyrusBody 'Function' 'SampleThread'
-Assert-Bridge ($sample -match '(?is)If !OwnsThread\(\)\s+Return\s+EndIf') 'A late sample must preserve the identity used by the queued teardown'
+Assert-Bridge ($sample -match '(?is)If !OwnsThread\(\) \|\| encounter != sampling\s+Return\s+EndIf') 'A late sample must preserve the identity used by the queued teardown'
 $dispatch = Get-PapyrusBody 'Function' 'DispatchExternalCommand'
 Assert-Bridge ($dispatch -match 'ExtCmdAwwwEstrusListener_Proof' -and
     $dispatch -match 'AIAgentFunctions\.getAgentByName\(npcName\)' -and
-    $dispatch -match 'ReadActorMark\(responder\)' -and $dispatch -match 'SendPassive\(') 'CHIM proof must read the mark from its resolved actor'
+    $dispatch -match '(?s)ReadActorMark\(responder\).*AwwwActorIdentity\.ReadId\(responder\).*ReadActorMark\(responder\) != mark' -and
+    $dispatch -match 'SendPassive\(') 'Combined proof must recheck the encounter after reading the resolved actor mark'
 Assert-Bridge ($actorStart -match 'AIAgentFunctions\.getAgentByName\(name\)\s*!=\s*who' -and
-    $actorStart -match 'WriteActorMark\(who\)') 'FF starts must mark the exact actor bound by the listener'
+    $actorStart -match 'WriteActorMark\(who,\s*starting\)') 'FF starts must mark the exact actor bound by the listener'
 $marker = Get-PapyrusBody 'Function' 'WriteActorMark'
-Assert-Bridge ($marker -match '(?s)RemoveFromFaction\(lastRank\).*WriteMarkerNumber\(who.*ReadActorMark\(who\) == encounter') 'Invalidate old marks during an update and confirm the new mark'
+Assert-Bridge ($marker -match '(?s)RemoveFromFaction\(lastRank\).*WriteMarkerNumber\(who.*ReadActorMark\(who\) == starting') 'Invalidate old marks during an update and confirm the new mark'
 $reader = Get-PapyrusBody 'Function' 'ReadActorMark'
 Assert-Bridge ($reader -match 'nonce\s*!=\s*loadNonce' -and $dispatch -match 'listener\.ReadActorMark\(responder\)') 'A saved mark must match the listener nonce for this game load'
 $packet = Get-PapyrusBody 'Function' 'BuildPacket'
-Assert-Bridge ($packet -match '(?s)IsDynamicRef\(formId\).*ReadActorMark\(targetActor\) != encounter.*version = 2') 'Send an FF update only from the actor holding its exact mark'
+Assert-Bridge ($packet -match '(?s)IsDynamicRef\(formId\).*AwwwActorIdentity\.ReadId\(who\).*ReadActorMark\(who\) != expectedEncounter.*version = 2.*encounter != expectedEncounter') 'Send an FF update only from its original actor and encounter'
+Assert-Bridge ($packet -match '(?s)Int sequence = eventSequence.*ReadId\(who\).*encounter != expectedEncounter' -and
+    $close -match 'closingEncounter = closing' -and $finish -match 'sendingClose = True' -and $sample -match 'closingEncounter != ""') 'Reserve sequence before proof reads and send no samples while a close is in progress'
 'PASS: Papyrus Estrus listener source contract'
+
+$identityPath = Join-Path $project 'game\Source\Scripts\AwwwActorIdentity.psc'
+Assert-Bridge (Test-Path -LiteralPath $identityPath -PathType Leaf) 'Shared identity script is missing'
+$identity = Get-Content -LiteralPath $identityPath -Raw
+Assert-Bridge ($identity -match '(?im)^ScriptName AwwwActorIdentity Extends Quest\b') 'Pairing must use the dedicated quest'
+Assert-Bridge ($identity -match 'Function Prepare\(' -and $identity -match 'AIAgentFunctions\.getAgentByName\(name\)\s*!=\s*who') 'Pairing must verify the selected CHIM actor'
+Assert-Bridge ($identity -match '0x0000080D' -and $identity -match '0x0000082C' -and $identity -match 'ReadId\(who\) != value') 'Use the dedicated committed rank marker and verify read-back'
+Assert-Bridge ($identity -match 'ExtCmdAwwwActorIdentity_Proof' -and $identity -match 'AIAgentFunctions\.logMessage\(payload,\s*"awww_scene"\)') 'Identity proof must use the passive touch route'
+Assert-Bridge ($identity -notmatch '\b(?:requestMessage\w*|logMessageForActor|OnPlayerLoadGame)\b') 'Shared identity does not call reply natives or rotate on reload'
+Assert-Bridge ($identity -match '(?s)GoToState\("Preparing"\).*PrepareSelected\(reference\).*GoToState\(""\)' -and
+    $identity -match 'IsActiveForPairing\(who\)') 'Serialize marker preparation and wait for active Estrus scenes'
+Assert-Bridge ($identity -match '(?s)Function DispatchExternalCommand.*ReadId\(who\).*Is3DLoaded\(\).*IsDead\(\).*getAgentByName\(npcName\) != who') 'Check that CHIM still resolves the loaded actor after reading its persistent marker'
+$touchPacket = [regex]::Match($identity, '(?is)String Function TouchPacket\(.*?EndFunction').Value
+Assert-Bridge ($touchPacket -match 'ReadId\(who\)' -and $touchPacket -notmatch 'IsActiveForPairing|Debug\.Notification') 'Ordinary FF touch uses its marker independently of Estrus enrollment timing'
+'PASS: Papyrus shared actor identity source contract'

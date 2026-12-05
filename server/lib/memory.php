@@ -1,18 +1,19 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/payload.php';
 require_once __DIR__ . '/sentence.php';
 
-function awwwMemoryClassify(mixed $stored, int $gamets): array
+function awwwMemoryClassify(mixed $stored, int $gamets, string $refid): array
 {
     $empty = [
-        'v' => 1, 'scenes' => 0, 'last_end' => '', 'last_mood' => '',
+        'v' => 2, 'refid' => $refid, 'scenes' => 0, 'last_end' => '', 'last_mood' => '',
         'last_gamets' => 0, 'last_real' => 0, 'last_reply_real' => 0,
     ];
     if ($stored === null) {
         return ['state' => 'first', 'memory' => $empty];
     }
-    if (!is_array($stored) || ($stored['v'] ?? null) !== 1 ||
+    if (!is_array($stored) || !in_array($stored['v'] ?? null, [1, 2], true) ||
         !is_int($stored['scenes'] ?? null) || $stored['scenes'] < 0 ||
         !in_array($stored['last_end'] ?? null, $stored['scenes'] === 0 ? [''] : ['left', 'enough', 'fight'], true) ||
         !is_string($stored['last_mood'] ?? null) || $stored['last_mood'] !== awwwMoodKey($stored['last_mood']) ||
@@ -21,6 +22,18 @@ function awwwMemoryClassify(mixed $stored, int $gamets): array
         !is_int($stored['last_reply_real'] ?? null) || $stored['last_reply_real'] < 0 ||
         $stored['last_reply_real'] > $stored['last_real']) {
         return ['state' => 'malformed', 'memory' => $empty];
+    }
+
+    // Legacy memory did not record which actor was touched.
+    if ($stored['v'] === 1) {
+        return ['state' => 'reset', 'memory' => $empty];
+    }
+    $storedRefid = $stored['refid'] ?? null;
+    if (!is_string($storedRefid) || awwwStableRefId($storedRefid) !== $storedRefid) {
+        return ['state' => 'malformed', 'memory' => $empty];
+    }
+    if ($storedRefid !== $refid) {
+        return ['state' => 'reset', 'memory' => $empty];
     }
 
     $stored = array_intersect_key($stored, $empty);

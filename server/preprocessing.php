@@ -42,6 +42,17 @@ if (!is_string($type) || strtolower(trim($type)) !== 'awww_scene') {
 try {
     require_once __DIR__ . '/lib/intake.php';
     require_once __DIR__ . '/lib/core_host.php';
+    require_once __DIR__ . '/lib/estrus.php';
+    $actorEvent = awwwActorPacket($gameRequest);
+    if ($actorEvent !== null) {
+        $db = $GLOBALS['db'];
+        $actorScope = awwwEstrusCurrentScope($db, $gameRequest[1] ?? null);
+        if ($actorScope !== null) {
+            awwwActorHandle($db, $actorScope, $actorEvent, time());
+        }
+        terminate();
+        exit;
+    }
     $host = new AwwwCoreHost($gameRequest);
     $outcome = awwwHandle($gameRequest, $host);
     if ($outcome !== null) {

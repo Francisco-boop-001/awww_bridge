@@ -49,13 +49,17 @@ REGEX;
     ];
 }
 
-function awwwFormIdMatches(int $formid, ?string $coreRefid): bool
+function awwwStableRefId(?string $refid): ?string
 {
-    if ($formid === 0 || $coreRefid === null ||
-        preg_match('/\A(?:0x)?([a-f0-9]{8})\z/i', $coreRefid, $match) !== 1) {
-        return false;
+    if ($refid === null || preg_match('/\A(?:0x)?([a-f0-9]{8})\z/i', $refid, $match) !== 1) {
+        return null;
     }
 
-    $fromGame = sprintf('%08X', $formid & 0xffffffff);
-    return !str_starts_with($fromGame, 'FF') && $fromGame === strtoupper($match[1]);
+    $hex = strtoupper($match[1]);
+    return $hex === '00000000' || str_starts_with($hex, 'FF') ? null : $hex;
+}
+
+function awwwFormIdMatches(int $formid, ?string $coreRefid): bool
+{
+    return sprintf('%08X', $formid & 0xffffffff) === awwwStableRefId($coreRefid);
 }

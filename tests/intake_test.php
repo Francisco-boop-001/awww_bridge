@@ -38,6 +38,22 @@ $otherLydia = str_replace('666772', (string)0x050A2C94, $ok);
 $h = host();
 check(awwwHandle(req($otherLydia), $h)['code'] === 'unknown_actor' && $h->history === [] && $h->memory === [],
     'same-name actor with a different full ID leaves no history or memory');
+$h = host();
+awwwHandle(req($ok), $h);
+check(($h->memory[7]['refid'] ?? null) === '000A2C94', 'accepted memory stores the verified full reference');
+$h->npcs['Lydia']['refid'] = '0x050a2c94';
+check(awwwHandle(req($otherLydia), $h)['code'] === 'accepted_history' && count($h->history) === 2 &&
+    $h->memory[7]['scenes'] === 1 && ($h->memory[7]['refid'] ?? null) === '050A2C94',
+    'same-name replacement starts a fresh memory even at the earlier actor\'s game timestamp');
+check(awwwHandle(req($otherLydia), $h)['code'] === 'duplicate' && count($h->history) === 2,
+    'a duplicate for the replacement still writes no additional history');
+
+$h = host();
+$h->memory[7] = ['v'=>1,'scenes'=>4,'last_end'=>'left','last_mood'=>'','last_gamets'=>600,'last_real'=>1,'last_reply_real'=>1];
+check(awwwHandle(req($ok), $h)['code'] === 'accepted_history' && $h->memory[7]['scenes'] === 1 &&
+    ($h->memory[7]['refid'] ?? null) === '000A2C94' && $h->memory[7]['last_reply_real'] === 0,
+    'legacy memory cannot suppress or carry its scene count into a verified event');
+
 $h = host(); check(awwwHandle(req(str_replace('gentle=9','gentle=0',str_replace('boops=1','boops=0',$ok))), $h)['code'] === 'accepted_nothing' && $h->history === [] && !isset($h->memory[7]), 'nothing countable');
 $h = host(); $h->failHistory = true;
 check(awwwHandle(req($pre . $ok), $h) === ['action'=>'stop','text'=>'','code'=>'internal_error'] && !isset($h->memory[7]), 'history write fails: no memory, no reply');
@@ -45,7 +61,7 @@ $h = host(); $h->failMemory = true;
 check(awwwHandle(req($pre . $ok), $h) === ['action'=>'stop','text'=>'','code'=>'memory_write_failed'] && count($h->history) === 1, 'memory write fails: history stays, no reply');
 $h = host(); $h->memory[7] = 'garbage'; $r = awwwHandle(req($pre . $ok), $h);
 check($r['action'] === 'stop' && $r['code'] === 'bad_memory' && count($h->history) === 1 && $h->memory[7]['scenes'] === 1, 'malformed memory replaced, no reply');
-$h = host(); $h->memory[7] = ['v'=>1,'scenes'=>4,'last_end'=>'left','last_mood'=>'','last_gamets'=>900,'last_real'=>1,'last_reply_real'=>1];
+$h = host(); $h->memory[7] = ['v'=>2,'refid'=>'000A2C94','scenes'=>4,'last_end'=>'left','last_mood'=>'','last_gamets'=>900,'last_real'=>1,'last_reply_real'=>1];
 awwwHandle(req($ok, '600'), $h); check($h->memory[7]['scenes'] === 1, 'older save loaded: reset then counted');
 foreach (['enabled','resolveNpc','withNpcIntakeLock','readMemory','writeHistory','writeMemory','playerName'] as $m) {
     $h = host(); $h->throwOn = $m; $r = awwwHandle(req($pre . $ok), $h);

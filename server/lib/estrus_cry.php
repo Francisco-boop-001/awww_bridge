@@ -55,7 +55,15 @@ function awwwEstrusClaimCry(
             }
             $state = awwwEstrusDecodeState($npc['state']);
             $now = time();
-            $snapshot = awwwEstrusPromptSnapshot($state, $scope, $now, $activeSeconds, 0, $npc['refid']);
+            $actorId = $state['actor_id'] ?? null;
+            $npcId = (int) $npc['id'];
+            $ref = awwwEstrusRef($npc['refid']);
+            $bound = str_starts_with($ref ?? '', 'FF') ?
+                awwwActorBound(awwwActorState($npc['identity'] ?? null), $scope, $npcId) : null;
+            if ($actorId !== $bound) {
+                return null;
+            }
+            $snapshot = awwwEstrusPromptSnapshot($state, $scope, $now, $activeSeconds, 0, $npc['refid'], $actorId);
             if ($snapshot === null || !$snapshot['active']) {
                 return null;
             }
@@ -65,7 +73,7 @@ function awwwEstrusClaimCry(
                 return null;
             }
             $count = $active['count'] ?? 0;
-            $candidate = [$npc['id'], $snapshot['ref'], $active['id'], $count];
+            $candidate = [$npcId, $snapshot['ref'], $active['id'], $count, $actorId];
             if ($claim !== null && $candidate !== $claim) {
                 return null;
             }
@@ -90,7 +98,7 @@ function awwwEstrusClaimCry(
         } while (true);
 
         if ($claim === null && str_starts_with($snapshot['ref'], 'FF') &&
-            !awwwEstrusRequestProof($name, $snapshot['ref'], $scope, $active['id'])) {
+            !awwwEstrusRequestProof($name, $snapshot['ref'], $scope, $active['id'], $actorId, $npcId)) {
             return null;
         }
         $claim = $candidate;

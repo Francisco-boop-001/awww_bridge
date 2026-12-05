@@ -10,11 +10,11 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-dev.14"
+VERSION = "0.1.0-dev.15"
 SERVER_FILES = {
     "manifest.json", "preprocessing.php", "prerequest.php", "prompts.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/actor_identity.php",
 }
 
 
@@ -28,6 +28,7 @@ ESTRUS_SYMBOLS = (
     b"AwwwEstrusListener", b"AIAgentFunctions", b"logMessage", b"ext_passive_awww_estrus",
     b"DispatchExternalCommand", b"getAgentByName",
 )
+IDENTITY_SYMBOLS = (b"AwwwActorIdentity", b"AIAgentFunctions", b"logMessage", b"DispatchExternalCommand", b"getAgentByName", b"awww_scene")
 PEX_TAIL = b"\0\0\0\0\0"
 
 
@@ -55,12 +56,22 @@ class PackageTest(unittest.TestCase):
             (root / "README.md").write_text("Awww! bridge fixture", encoding="utf-8")
 
             estrus = root / "AwwwEstrusListener.pex"
+            identity = root / "AwwwActorIdentity.pex"
+            identity_header = PEX_HEADER + pex_string(b"AwwwActorIdentity.psc") + bytes(4)
+            identity.write_bytes(identity_header + pex_table(IDENTITY_SYMBOLS))
             self.build(root, root / "missing", "AwwwEstrusListener.pex", omit_listener=True)
             self.build(root, root / "wrong-name", "AwwwEstrusListener.pex", listener="AwwwCHIMBridge.pex")
             header = PEX_HEADER + pex_string(b"K:\\Private\\AwwwEstrusListener.psc") + bytes(4)
             estrus.write_bytes(header + pex_table((*ESTRUS_SYMBOLS, b"requestMessageForActor")))
             self.build(root, root / "estrus-reply", "passive Estrus")
             estrus.write_bytes(header + pex_table(ESTRUS_SYMBOLS))
+
+            self.build(root, root / "identity-missing", "AwwwActorIdentity.pex", omit_identity=True)
+            identity = root / "AwwwActorIdentity.pex"
+            identity_header = PEX_HEADER + pex_string(b"AwwwActorIdentity.psc") + bytes(4)
+            identity.write_bytes(identity_header + pex_table((*IDENTITY_SYMBOLS, b"requestMessage")))
+            self.build(root, root / "identity-reply", "passive actor identity")
+            identity.write_bytes(identity_header + pex_table(IDENTITY_SYMBOLS))
 
             first = self.build(root, root / "one")
             second = self.build(root, root / "two")
@@ -78,7 +89,7 @@ class PackageTest(unittest.TestCase):
             inner_path = f"CHIM/server-plugins/awww_bridge/{VERSION}.dwpkg"
             self.assertCountEqual(mod.namelist(), {
                 "AwwwCHIMBridge.esp", "Seq/AwwwCHIMBridge.seq", "Scripts/AwwwCHIMBridge.pex",
-                "Scripts/AwwwEstrusListener.pex", inner_path, "README.txt",
+                "Scripts/AwwwEstrusListener.pex", "Scripts/AwwwActorIdentity.pex", inner_path, "README.txt",
             })
             self.assertEqual(mod.read(inner_path), package)
             self.assertEqual(mod.read("Scripts/AwwwCHIMBridge.pex"),
@@ -114,7 +125,7 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(digest, sha256(plugin.read(path)).hexdigest())
             self.assertEqual(plugin.testzip(), None)
 
-    def build(self, root, output, error=None, *, omit_listener=False, listener="AwwwEstrusListener.pex"):
+    def build(self, root, output, error=None, *, omit_identity=False, omit_listener=False, listener="AwwwEstrusListener.pex"):
         result = subprocess.run(
             [
                 sys.executable, str(ROOT / "scripts/build-package.py"),
@@ -122,6 +133,7 @@ class PackageTest(unittest.TestCase):
                 "--pex", str(root / "AwwwCHIMBridge.pex"), "--readme", str(root / "README.md"),
                 "--out", str(output),
                 *([] if omit_listener else ["--estrus-pex", str(root / listener)]),
+                *([] if omit_identity else ["--identity-pex", str(root / "AwwwActorIdentity.pex")]),
             ], capture_output=True, text=True, cwd=ROOT,
         )
         if error is not None:

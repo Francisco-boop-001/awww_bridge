@@ -15,7 +15,7 @@ PLUGIN_ID = "awww_bridge"
 SERVER_FILES = (
     "manifest.json", "preprocessing.php", "prerequest.php", "prompts.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/actor_identity.php",
 )
 
 
@@ -63,6 +63,11 @@ def history_only_pex(path):
 def estrus_pex(path):
     required = {b"ext_passive_awww_estrus", b"dispatchexternalcommand", b"getagentbyname"}
     return sanitized_pex(path, "AwwwEstrusListener", required, "passive Estrus listener")
+
+
+def identity_pex(path):
+    required = {b"dispatchexternalcommand", b"awww_scene", b"getagentbyname"}
+    return sanitized_pex(path, "AwwwActorIdentity", required, "passive actor identity")
 
 
 def sanitized_pex(path, script_name, required, label):
@@ -124,6 +129,7 @@ def package(args):
         "Seq/AwwwCHIMBridge.seq": (args.plugin_dir / "Seq/AwwwCHIMBridge.seq").read_bytes(),
         "Scripts/AwwwCHIMBridge.pex": history_only_pex(args.pex),
         "Scripts/AwwwEstrusListener.pex": estrus_pex(args.estrus_pex),
+        "Scripts/AwwwActorIdentity.pex": identity_pex(args.identity_pex),
         "README.txt": args.readme.read_bytes(),
     }
     release = {
@@ -152,6 +158,7 @@ def main():
     parser.add_argument("--plugin-dir", type=Path, default=ROOT / "artifacts/plugin")
     parser.add_argument("--pex", type=Path, required=True)
     parser.add_argument("--estrus-pex", type=Path, required=True, metavar="AwwwEstrusListener.pex")
+    parser.add_argument("--identity-pex", type=Path, required=True, metavar="AwwwActorIdentity.pex")
     parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     args = parser.parse_args()

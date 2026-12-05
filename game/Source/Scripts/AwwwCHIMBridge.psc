@@ -41,12 +41,21 @@ Event OnAwwwSceneEnded(String eventName, String strArg, Float numArg, Form sende
     EndIf
 
     Int seconds = Math.Floor(numArg + 0.5)
-    String payload = BuildPayload(who.GetFormID(), seconds, name, strArg)
+    Int formId = who.GetFormID()
+    String payload
+    If AwwwActorIdentity.IsDynamic(formId)
+        payload = AwwwActorIdentity.TouchPacket(who, name, seconds, strArg)
+        If payload == ""
+            Return
+        EndIf
+    Else
+        payload = BuildPayload(formId, seconds, name, strArg)
+    EndIf
     Int result = AIAgentFunctions.logMessage(payload, "awww_scene")
     Debug.Trace("[AwwwCHIMBridge] accepted log=" + result)
 EndEvent
 
-Bool Function CleanBytes(String s, Int maxBytes)
+Bool Function CleanBytes(String s, Int maxBytes) Global
     Int byteCount = StringUtil.GetLength(s)
     If byteCount < 1 || byteCount > maxBytes
         Return False

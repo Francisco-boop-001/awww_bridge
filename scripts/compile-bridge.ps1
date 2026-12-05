@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $sourceRoot = Join-Path $project 'game\Source\Scripts'
-$scripts = 'AwwwCHIMBridge', 'AwwwEstrusListener'
+$scripts = 'AwwwCHIMBridge', 'AwwwEstrusListener', 'AwwwActorIdentity'
 $stubRoot = Join-Path $project 'game\compile-imports'
 
 if (!(Test-Path -LiteralPath $Compiler -PathType Leaf)) {

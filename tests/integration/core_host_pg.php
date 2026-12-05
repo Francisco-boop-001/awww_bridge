@@ -32,7 +32,7 @@ check($host->readMemory(7) === null, 'missing plugin memory is null');
 $npcApi = new NpcMaster();
 check($npcApi->setPluginData(7, 'awww_fixture_other', ['keep' => 5]), 'seed another namespace');
 $memory = [
-    'v' => 1, 'scenes' => 1, 'last_end' => 'left', 'last_mood' => 'content',
+    'v' => 2, 'refid' => '000A2C94', 'scenes' => 1, 'last_end' => 'left', 'last_mood' => 'content',
     'last_gamets' => 600, 'last_real' => time() - 601, 'last_reply_real' => 0,
 ];
 check($host->writeMemory(7, $memory), 'core reports a written memory object');
@@ -41,8 +41,9 @@ check($npcApi->getPluginData(7, 'awww_fixture_other') === ['keep' => 5], 'other 
 pg_query($pg, "UPDATE public.core_npc_master
     SET plugin_extended_data = jsonb_set(plugin_extended_data, '{awww_bridge}', '4'::jsonb)
     WHERE id = 8");
-check(awwwMemoryClassify($host->readMemory(8), 600)['state'] === 'malformed', 'non-object core value is malformed');
-check($host->writeMemory(8, $memory) && $host->readMemory(8) == $memory, 'malformed value can be replaced');
+check(awwwMemoryClassify($host->readMemory(8), 600, '0001A692')['state'] === 'malformed', 'non-object core value is malformed');
+$mjollMemory = ['refid' => '0001A692'] + $memory;
+check($host->writeMemory(8, $mjollMemory) && $host->readMemory(8) == $mjollMemory, 'malformed value can be replaced');
 
 check($host->enabled() && $host->mentionKisses() && !$host->repliesOn(), 'history and wording default on, replies disabled');
 check(chimSetGeneralSetting('awww_bridge_replies', true) && !$host->repliesOn(), 'a stale reply setting cannot enable replies');

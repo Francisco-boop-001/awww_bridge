@@ -1,6 +1,17 @@
 # Awww! to CHIM
 
-## Local Estrus candidate
+## Combined FF actor candidate 0.1.0-dev.15
+
+Install the complete ZIP in a disposable MO2 profile connected to the matching test server. Keep one copy of the bridge enabled. The Estrus send global and server setting start off.
+
+1. Select a loaded CHIM-managed FF actor in Skyrim outside an Estrus encounter and note their full reference in the console.
+2. Run `cqf AwwwActorIdentityQuest Prepare FFxxxxxx` with that reference. Open the Awww! Plugin Page, look up the actor's exact CHIM profile name, verify the reference shown, and confirm the pairing.
+3. Save Skyrim so it can retain the marker on that actor. A touch and an Estrus encounter use the same pairing. A directed CHIM turn can recall the verified actor's context after re-proving identity. Use the Plugin Page to read the paired actor's FF history.
+4. Use CHIM's paired playthrough restore for cross-load recall. Ordinary CHIM loads can recognize the marked actor again and start a new memory window. Active Estrus encounters remain tied to their original load. FF touch recall is available on a verified directed turn as soon as the scene is recorded, for up to seven in-game days.
+
+Use the [combined in-game checklist](docs/in-game-checklist.md#combined-awww-and-estrus-candidate-010-dev15) to verify the marker across a full restart and an actor replacement. Use the recorded name and full reference for every case.
+
+## Earlier Estrus candidate
 
 Awww! 0.1.0-dev.14 adds server-side ShARMAT compatibility for automatic Estrus outcries. The dev.13 Skyrim bridge remains compatible. Use the complete ZIP in a disposable profile and verify its matching server extension on the disposable CHIM endpoint. Both the server setting and the game send global start off. See the [Estrus acceptance checklist](docs/checks/acceptance-estrus.md) before enabling either for the paired Skyrim test.
 

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/host.php';
 require_once __DIR__ . '/memory.php';
+require_once __DIR__ . '/payload.php';
 
 final class AwwwCoreHost implements AwwwHost
 {
@@ -120,12 +121,13 @@ final class AwwwCoreHost implements AwwwHost
             return null;
         }
         $npc = $this->resolveNpc($npcName);
-        if ($npc === null) {
+        $refid = awwwStableRefId($npc['refid'] ?? null);
+        if ($npc === null || $refid === null) {
             return null;
         }
 
         $gamets = (int) $gameTime;
-        $stored = awwwMemoryClassify($this->readMemory($npc['id']), $gamets);
+        $stored = awwwMemoryClassify($this->readMemory($npc['id']), $gamets, $refid);
         if (!in_array($stored['state'], ['ok', 'duplicate'], true)) {
             return null;
         }

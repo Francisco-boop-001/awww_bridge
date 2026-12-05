@@ -55,14 +55,15 @@ function awwwSceneOutcome(#[SensitiveParameter] array $gameRequest, AwwwHost $ho
         return awwwStop('unknown_actor');
     }
 
+    $refid = awwwStableRefId($npc['refid']);
     $player = $host->playerName();
     $sentence = awwwBuildSentence($scene, $npc['name'], $player, $host->mentionKisses());
     if ($sentence['kind'] === 'nothing') {
         return awwwStop('accepted_nothing');
     }
 
-    return $host->withNpcIntakeLock($npc['id'], static function () use ($host, $npc, $scene, $gamets, $player, $sentence): array {
-        $stored = awwwMemoryClassify($host->readMemory($npc['id']), $gamets);
+    return $host->withNpcIntakeLock($npc['id'], static function () use ($host, $npc, $scene, $gamets, $player, $sentence, $refid): array {
+        $stored = awwwMemoryClassify($host->readMemory($npc['id']), $gamets, $refid);
         if ($stored['state'] === 'duplicate') {
             return awwwStop('duplicate');
         }

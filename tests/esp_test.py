@@ -38,7 +38,7 @@ class EspTest(unittest.TestCase):
         self.assertEqual([value for kind, value in header if kind == b"MAST"], [b"Skyrim.esm\0"])
         self.assertAlmostEqual(unpack_from("<f", dict(header)[b"HEDR"])[0], 1.70)
         self.assertEqual(dict(header)[b"CNAM"], b"CHIM-Awww-dev\0")
-        self.assertEqual(unpack("<fII", dict(header)[b"HEDR"])[1:], (15, 0x80C))
+        self.assertEqual(unpack("<fII", dict(header)[b"HEDR"])[1:], (48, 0x82D))
 
         tag, size, label, group_type = unpack_from("<4sI4sI", esp, group_start)
         self.assertEqual((tag, label, group_type), (b"GRUP", b"QUST", 0))
@@ -47,9 +47,9 @@ class EspTest(unittest.TestCase):
         tag, size, _, form_id = unpack_from("<4sIII", esp, quest_start)
         self.assertEqual(tag, b"QUST")
         self.assertEqual(form_id, 0x01000800)
-        self.assertEqual(quest_start + 24 + size, glob_group)
+        identity_start = quest_start + 24 + size
 
-        quest = list(fields(esp[quest_start + 24:glob_group]))
+        quest = list(fields(esp[quest_start + 24:identity_start]))
         self.assertEqual([value for kind, value in quest if kind == b"ALID"], [b"Player\0"])
         self.assertEqual([value for kind, value in quest if kind == b"ALFR"], [b"\x14\0\0\0"])
         quest = dict(quest)
@@ -73,6 +73,17 @@ class EspTest(unittest.TestCase):
             script_start = script_end + 3
         self.assertEqual(script_start, len(vmad))
 
+        tag, size, flags, form_id = unpack_from("<4sIII", esp, identity_start)
+        self.assertEqual((tag, flags, form_id), (b"QUST", 0, 0x0100080C))
+        self.assertEqual(identity_start + 24 + size, glob_group)
+        identity = dict(fields(esp[identity_start + 24:glob_group]))
+        self.assertEqual(identity[b"EDID"], b"AwwwActorIdentityQuest\0")
+        identity_vmad = identity[b"VMAD"]
+        self.assertEqual(unpack_from("<HHHH", identity_vmad), (5, 2, 1, 17))
+        self.assertEqual(identity_vmad[8:25], b"AwwwActorIdentity")
+        self.assertEqual(unpack("<BHBHHH", identity_vmad[25:]), (0, 0, 2, 0, 0, 0))
+        self.assertEqual(unpack_from("<H", identity[b"DNAM"])[0] & 0x101, 0x101)
+
         tag, size, label, group_type = unpack_from("<4sI4sI", esp, glob_group)
         self.assertEqual((tag, label, group_type), (b"GRUP", b"GLOB", 0))
         faction_group = glob_group + size
@@ -89,19 +100,21 @@ class EspTest(unittest.TestCase):
         self.assertEqual((tag, label, group_type), (b"GRUP", b"FACT", 0))
         self.assertEqual(faction_group + size, len(esp))
         offset = faction_group + 24
-        for index in range(10):
+        marker_records = [(0x01000802 + i, f"AwwwEstrusActorMark{i}") for i in range(10)]
+        marker_records += [(0x0100080D + i, f"AwwwPersistentActorMark{i}") for i in range(32)]
+        for marker_id, name in marker_records:
             tag, size, flags, form_id = unpack_from("<4sIII", esp, offset)
-            self.assertEqual((tag, flags, form_id), (b"FACT", 0, 0x01000802 + index))
+            self.assertEqual((tag, flags, form_id), (b"FACT", 0, marker_id))
             end = offset + 24 + size
             self.assertEqual(list(fields(esp[offset + 24:end])), [
-                (b"EDID", f"AwwwEstrusActorMark{index}\0".encode("ascii")),
+                (b"EDID", f"{name}\0".encode("ascii")),
                 (b"DATA", b"\x01\0\0\0"),
                 (b"CRVA", bytes(20)),
                 (b"VENV", bytes(12)),
             ])
             offset = end
         self.assertEqual(offset, len(esp))
-        self.assertEqual(seq, b"\x00\x08\x00\x01")
+        self.assertEqual(unpack("<II", seq), (0x01000800, 0x0100080C))
 
     def test_ff_marker_probe_contains_only_a_hidden_faction(self):
         (ROOT / "artifacts").mkdir(exist_ok=True)

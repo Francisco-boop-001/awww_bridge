@@ -69,9 +69,28 @@ require_once __DIR__ . '/lib/estrus.php';
             'aftermath' => ['Aftermath context (seconds)', AWWW_ESTRUS_AFTERMATH_SECONDS],
         ];
         $message = '';
+        $actorQuery = $method === 'POST' ? ($_POST['npc'] ?? '') : ($_GET['npc'] ?? '');
+        $actorQuery = awwwEstrusName($actorQuery) ? $actorQuery : '';
+        if ($actorQuery !== '') {
+            require_once $core . '/lib/playthrough_runtime.php';
+            ptr_runtime_enter();
+        }
         if ($method === 'POST') {
             $action = $_POST['action'] ?? null;
             switch ($action) {
+                case 'pair_actor':
+                    $claim = $_POST['claim'] ?? null;
+                    if ($actorQuery === '' || !is_string($claim) || preg_match('/\A[0-9a-f]{32}\z/', $claim) !== 1) {
+                        http_response_code(400);
+                        echo 'The actor pairing confirmation is invalid.';
+                        return;
+                    }
+                    $message = match (awwwActorApproveProfile($GLOBALS['db'], $actorQuery, $claim, time())) {
+                        'paired' => 'Actor paired with this CHIM profile.',
+                        'active' => 'Wait for the current Estrus encounter to finish, then try confirming again.',
+                        default => 'Pairing could not be confirmed. Prepare the exact actor again in Skyrim.',
+                    };
+                    break;
                 case 'save':
                 case 'save_estrus':
                     $switches = $action === 'save' ? $keys : $estrusKeys;
@@ -118,6 +137,11 @@ require_once __DIR__ . '/lib/estrus.php';
                             throw new RuntimeException('memory_delete_failed');
                         }
                     }
+                    if ($GLOBALS['db']->execQuery("UPDATE public.core_npc_master
+                        SET plugin_extended_data = plugin_extended_data - 'awww_ff_touch'
+                        WHERE jsonb_exists(plugin_extended_data, 'awww_ff_touch')") === false) {
+                        throw new RuntimeException('ff_memory_delete_failed');
+                    }
                     $message = 'Current Awww! memory cleared.';
                     break;
                 case 'delete_estrus_memory':
@@ -157,13 +181,21 @@ require_once __DIR__ . '/lib/estrus.php';
             echo '<p role="status">', $escape($message), '</p>';
         }
         $form = '<form method="post"><input type="hidden" name="csrf" value="' . $escape($csrf) . '">';
+        $actorPanel = '<h2>Pair a spawned actor</h2><p>In Skyrim, select the managed actor and run ' .
+            '<code>cqf AwwwActorIdentityQuest Prepare FFxxxxxx</code> with their full reference. ' .
+            'Then look up the exact CHIM profile name here.</p>' .
+            '<form method="get"><label>CHIM profile <input name="npc" maxlength="80" value="' . $escape($actorQuery) .
+            '" required></label> <button>Look up</button></form>';
+        if ($actorQuery !== '') {
+            $actorPanel .= awwwActorPanel($GLOBALS['db'], $actorQuery, $csrf, $escape);
+        }
         echo '<p>Restoring a CHIM snapshot can bring it back.</p>',
             $form, $checkboxes($keys, true), '<button name="action" value="save">Save Awww! settings</button> ',
             '<button name="action" value="delete_memory">Delete current Awww! memory</button></form>',
             $form, $checkboxes($estrusKeys, false), $numberFields,
             '<button name="action" value="save_estrus">Save Estrus settings</button> ',
             '<button name="action" value="delete_estrus_memory" formnovalidate>Delete current Estrus memory</button></form>',
-            '</main></html>';
+            $actorPanel, '</main></html>';
     } catch (Throwable) {
         http_response_code(503);
         echo 'The settings request could not be completed.';
