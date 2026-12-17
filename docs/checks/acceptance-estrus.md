@@ -119,3 +119,25 @@ Awww! takes over an eligible ShARMAT orgasm request when its OStim scene identif
 4. Listen for the line in Skyrim and check the speaker and head tracking. The stock CHIM client controls speech presentation, including where the NPC looks.
 
 The exact dev.14 server package passed pinned CHIM transport with ShARMAT Alpha 3.1.9, stable and FF actors, its original cooldown, and ordinary OStim routing. The separate fixture cleared a model-supplied player listener and verified duplicate, replay, wrong-set, and muted requests. The independent review exercised callback reordering, a count change during the conditional write, and listener clearing. All 249 PHP checks, both Papyrus contracts, ESP checks, and package checks passed. Model generation and Skyrim audio remain for gameplay verification.
+
+## Spontaneous reactions in 0.1.0-dev.17
+
+The existing Awww! ESP, quest, globals and encounter marks are reused. Replace both packages for this feature. The game needs the CHIM 3.5.1 automatic speaker API. The Awww! Plugin Page sets the reaction chance (default 60%, 0 disables spontaneous speech) and the cooldown (default 25 seconds). These controls do not modify the ShARMAT setting, count or cooldown.
+
+The listener allows a second for phase changes to settle, then offers the current actor, encounter, sequence, pose and count on a separate eligible-actor stream. A sustained S4 or non-climax S6 can offer one further reaction about 30 seconds later. A pose variation does not restart the timer. The server rejects late entries, repetitions, unsupported phases, the set's climax animation, recent or unclaimed counts, mismatched actors and retired loads. It checks the same encounter proof as outcries for dynamic or remapped actors. A failed probability roll uses that opportunity. The cooldown starts when a reaction is accepted within the encounter.
+
+The native request carries an Awww! suggestion marker. [CHIM's client](https://github.com/Dwemer-Dynamics/CHIM/blob/7f5909b8c58171755dab4d25c3c3c6f83378e796/Plugin/HTTPManager.cpp#L2710-L2721) skips interruption on this route. Only Awww! promotes a validated offer into speech. The bridge tries the normal dialogue lock once and drops a busy opportunity. A pending outcry signals priority. The final stream check can suppress a stale line even after synthesis starts. [CHIM's speech manager](https://github.com/Dwemer-Dynamics/CHIM/blob/7f5909b8c58171755dab4d25c3c3c6f83378e796/Plugin/SpeakManager.cpp#L3257-L3262) recognizes the explicit rechat suppression field. A line already delivered to the game cannot be recalled. A cry may still wait for an in-flight provider request to finish.
+
+### Disposable gameplay check
+
+1. Use a disposable save and isolated CHIM database. Install the complete ZIP once in MO2, verify the CHIM manifest also reads 0.1.0-dev.17 and load the save. Confirm the existing send global and Record Estrus encounters are enabled. Use one eligible companion. Leave ShARMAT's Respond to Orgasms on.
+2. Set the chance to 100% and cooldown to 25 seconds. Save, reload the settings page and check both values. Start one Tentacle02 scene. Let the early phases run without addressing the companion. Check the first eligible line is short, in character, has no audience and leads to no follow-up. Verify a changed pose within a phase never triggers a new entry line.
+3. For a sustained phase lasting over 30 seconds, look for at most one extra opportunity. Compare active sequence and count with the passive log. Observe a climax near an optional line. Check there is one cry per accepted notification, no queued stale stage speech and one completed encounter. Confirm listener, audible timing and gaze separately. A skip is expected during another dialogue turn.
+4. Set chance to 0% and save. Verify recording and automatic cries still work. Restore 60% and 25 seconds. Repeat with a paired FF actor, then reload a prior save to verify no old reaction resumes. Check an ordinary Awww! touch and a non-Estrus OStim scene for regressions.
+
+### Candidate checksums
+
+- Complete ZIP — `23bf9581df41f5a2090e5c12dd1580083e0149db3dd1434965599d853098fbf1`
+- Game-only ZIP — `494479964af42f015120206aecf110f08771c0651d75fef425ab9ffd60eee768`
+- CHIM package — `041b649284e058e3705a01d2bd0e343cc2441bfbf00d2ed4befa38ed4c990d25`
+- CHIM catalog archive — `5be35f72c53cb141936071291b54887f366c20f90addc440dad58690f5eaccf9`

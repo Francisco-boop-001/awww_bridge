@@ -1,5 +1,15 @@
 # Awww! to CHIM
 
+## Spontaneous reactions in 0.1.0-dev.17
+
+Use the matching game and CHIM packages. Existing Estrus recording switches still apply. The new reactions need the dev.17 listener and extension. No extra ESP, ShARMAT patch or animation files are required.
+
+In CHIM open the Awww! plugin page. Under **Record Estrus encounters**, set **Spontaneous reaction chance** (0–100%, default 60%) and **Time between spontaneous reactions** (1–86400 seconds, default 25). Click **Save Estrus settings**. A chance of 0% leaves recording and ShARMAT outcries alone. Accepted reactions use the NPC's normal CHIM voice and may use a model and voice request.
+
+The companion can react to a change of phase and gets one additional opportunity after about 30 seconds in a sustained phase. A pose change within a phase does not restart it. The bridge drops optional speech if CHIM is busy, the actor cannot be verified, or a cry takes priority. CHIM may still need to finish a request already in progress before it generates the cry. A line already delivered to the client cannot be recalled.
+
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#spontaneous-reactions-in-010-dev17).
+
 ## Combined FF actor candidate 0.1.0-dev.16
 
 Install the complete ZIP in a disposable MO2 profile connected to the matching test server. Keep one copy of the bridge enabled. The Estrus send global and server setting start off.

@@ -15,7 +15,7 @@ PLUGIN_ID = "awww_bridge"
 SERVER_FILES = (
     "manifest.json", "preprocessing.php", "prerequest.php", "prompts.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/actor_identity.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/estrus_reaction.php", "lib/actor_identity.php",
 )
 
 
@@ -61,8 +61,9 @@ def history_only_pex(path):
 
 
 def estrus_pex(path):
-    required = {b"ext_passive_awww_estrus", b"dispatchexternalcommand", b"getagentbyname"}
-    return sanitized_pex(path, "AwwwEstrusListener", required, "passive Estrus listener")
+    required = {b"ext_passive_awww_estrus", b"dispatchexternalcommand", b"getagentbyname",
+                b"requestmessageforeligibleactor", b"isactortalking"}
+    return sanitized_pex(path, "AwwwEstrusListener", required, "Estrus listener")
 
 
 def identity_pex(path):
@@ -88,9 +89,9 @@ def sanitized_pex(path, script_name, required, label):
     symbols = {read_pex_string(stream).lower() for _ in range(read_pex_size(stream))}
     required |= {script_name.lower().encode("ascii"), b"aiagentfunctions", b"logmessage"}
     if not required <= symbols or any(
-        symbol.startswith(b"requestmessage") or symbol == b"logmessageforactor" for symbol in symbols
+        symbol.startswith(b"requestmessage") or symbol == b"logmessageforactor" for symbol in symbols - required
     ):
-        raise ValueError(f"Expected a {label} with logMessage and no reply native")
+        raise ValueError(f"Expected a {label} with only its permitted CHIM natives")
     if not stream.read(1):
         raise ValueError("Truncated Skyrim PEX body")
     return data[:16] + len(script).to_bytes(2, "big") + script + bytes(4) + data[body_start:]

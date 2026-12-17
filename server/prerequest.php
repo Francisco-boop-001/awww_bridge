@@ -2,6 +2,20 @@
 declare(strict_types=1);
 
 global $gameRequest;
+if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
+    $offer = $GLOBALS['awww_estrus_offer'] ?? null;
+    if (is_array($offer) && awwwEstrusReactionCurrent($offer)) {
+        $current = static fn(): bool => awwwEstrusReactionCurrent($offer);
+        $wire = awwwEstrusReactionWire($offer['name'], (string) ($GLOBALS['PLAYER_NAME'] ?? ''), $current);
+        if (ob_start($wire, 1)) {
+            $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;
+            $gameRequest[3] = 'A spontaneous reaction to the current situation.';
+            return;
+        }
+    }
+    terminate();
+    exit;
+}
 if (($gameRequest[0] ?? null) !== 'ext_awww_estrus_cry') {
     return;
 }

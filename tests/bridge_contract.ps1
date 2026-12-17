@@ -84,7 +84,10 @@ foreach ($event in 'OnEstrusEnded', 'OnThreadSceneChanged', 'OnOrgasm') {
 }
 $nativeCalls = @([regex]::Matches($source, '\bAIAgentFunctions\.(\w+)\s*\(') |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-Assert-Bridge (($nativeCalls -join ',') -ieq 'getAgentByName,logMessage') 'Estrus resolves the managed actor and only sends passive events'
+Assert-Bridge (($nativeCalls -join ',') -ieq 'getAgentByName,isActorTalking,logMessage,requestMessageForEligibleActor') 'Only the eligibility-checked native may request ambient speech'
+$offer = Get-PapyrusBody 'Function' 'OfferReaction'
+Assert-Bridge ($offer -match '(?s)OwnsThread\(\).*GetTimesClimaxed.*isActorTalking.*getAgentByName.*requestMessageForEligibleActor' -and
+    $offer -match 'awww_suggestion@' -and $offer -match 'ext_passive_awww_estrus') 'Offer requires current thread, count, idle speaker and managed actor'
 Assert-Bridge ($source -match '"ext_passive_awww_estrus"') 'Estrus passive event type is missing'
 Assert-Bridge ($init -match 'RegisterForModEvent\("ostim_actor_orgasm",\s*"OnOrgasm"\)') 'Use the orgasm event emitted for NPC-only threads'
 Assert-Bridge ($init -notmatch '(?m)^\s*RegisterForModEvent\("ostim_orgasm"') 'The thread-0 orgasm event cannot drive NPC sampling'
@@ -106,6 +109,9 @@ Assert-Bridge ($threadEnd -match '^\s*If !CanSend\(\)' -and $threadEnd -match 'O
     $threadEnd -match 'CloseVerifiedEncounter\(closing\)' -and $threadEnd -notmatch 'If pendingScene') 'Teardown must verify its marker and actor roster and always close a bound encounter'
 $update = Get-PapyrusBody 'Event' 'OnUpdate'
 Assert-Bridge ($update -match 'ClearEncounter\(' -and $update -notmatch 'Emit\(') 'Recovery can clear local state without fabricating a close'
+Assert-Bridge ($update -match 'OfferReaction\(' -and $orgasm -match 'reactionDue = 0\.0' -and
+    (Get-PapyrusBody 'Function' 'ClearEncounter') -match 'reactionDue = 0\.0') 'A cry or cleared encounter cancels the stage timer'
+Assert-Bridge ((Get-PapyrusBody 'Function' 'SampleThread') -match '(?s)Emit\(sampling, "sample".*ScheduleReaction\(') 'Passive intake precedes optional speech'
 $close = Get-PapyrusBody 'Function' 'CloseVerifiedEncounter'
 $finish = Get-PapyrusBody 'Function' 'SubmitClose'
 Assert-Bridge ($close -match '(?s)closingEncounter = closing.*If startSubmitted.*SubmitClose\(closing\)' -and

@@ -64,9 +64,12 @@ require_once __DIR__ . '/lib/estrus.php';
 
         $keys = ['enabled' => 'Record Awww! scenes', 'mention_kisses' => 'Mention kisses and chin holds'];
         $estrusKeys = ['estrus_enabled' => 'Record Estrus encounters'];
-        $durations = [
-            'active' => ['Active context (seconds)', AWWW_ESTRUS_ACTIVE_SECONDS],
-            'aftermath' => ['Aftermath context (seconds)', AWWW_ESTRUS_AFTERMATH_SECONDS],
+        $numbers = [
+            'active_seconds' => ['Active context (seconds)', 1, AWWW_ESTRUS_MAX_SECONDS, awwwEstrusDuration('active', AWWW_ESTRUS_ACTIVE_SECONDS)],
+            'aftermath_seconds' => ['Aftermath context (seconds)', 1, AWWW_ESTRUS_MAX_SECONDS, awwwEstrusDuration('aftermath', AWWW_ESTRUS_AFTERMATH_SECONDS)],
+            'reaction_chance' => ['Spontaneous reaction chance (%)', 0, 100, awwwEstrusReactionChance()],
+            'reaction_cooldown_seconds' => ['Time between spontaneous reactions (seconds)', 1, AWWW_ESTRUS_MAX_SECONDS,
+                awwwEstrusDuration('reaction_cooldown', AWWW_ESTRUS_REACTION_COOLDOWN)],
         ];
         $message = '';
         $actorQuery = $method === 'POST' ? ($_POST['npc'] ?? '') : ($_GET['npc'] ?? '');
@@ -104,14 +107,15 @@ require_once __DIR__ . '/lib/estrus.php';
                         $values[$key] = [isset($_POST[$key]), $label];
                     }
                     if ($action === 'save_estrus') {
-                        foreach ($durations as $key => [$label]) {
-                            $seconds = awwwEstrusTimestamp($_POST[$key . '_seconds'] ?? null, 1);
-                            if ($seconds === null || $seconds > AWWW_ESTRUS_MAX_SECONDS) {
+                        foreach ($numbers as $key => [$label, $min, $max]) {
+                            $number = awwwEstrusTimestamp($_POST[$key] ?? null, $min);
+                            if ($number === null || $number > $max) {
                                 http_response_code(400);
-                                echo 'Enter a whole number of seconds between 1 and 86400.';
+                                echo "Enter a whole number between $min and $max for $label.";
                                 return;
                             }
-                            $values['estrus_' . $key . '_seconds'] = [$seconds, $label];
+                            $values['estrus_' . $key] = [$number, $label];
+                            $numbers[$key][3] = $number;
                         }
                     }
                     $db = $GLOBALS['db'];
@@ -170,10 +174,9 @@ require_once __DIR__ . '/lib/estrus.php';
             return $html;
         };
         $numberFields = '';
-        foreach ($durations as $key => [$label, $default]) {
-            $numberFields .= '<p><label>' . $escape($label) . ' <input type="number" min="1" max="' .
-                AWWW_ESTRUS_MAX_SECONDS . '" name="' . $escape($key) . '_seconds" value="' .
-                awwwEstrusDuration($key, $default) . '" required></label></p>';
+        foreach ($numbers as $key => [$label, $min, $max, $current]) {
+            $numberFields .= '<p><label>' . $escape($label) . ' <input type="number" min="' . $min . '" max="' .
+                $max . '" name="' . $escape($key) . '" value="' . $current . '" required></label></p>';
         }
         echo '<!doctype html><html lang="en"><meta charset="utf-8"><title>Awww! settings</title><main>',
             '<h1>Awww! history and memory</h1>';
@@ -193,6 +196,8 @@ require_once __DIR__ . '/lib/estrus.php';
             $form, $checkboxes($keys, true), '<button name="action" value="save">Save Awww! settings</button> ',
             '<button name="action" value="delete_memory">Delete current Awww! memory</button></form>',
             $form, $checkboxes($estrusKeys, false), $numberFields,
+            '<p>Each eligible stage gets one chance to speak. A sustained stage gets one more after 30 seconds. ' .
+            'Set the chance to 0 to silence these reactions. Recording and orgasm cries keep their own settings.</p>',
             '<button name="action" value="save_estrus">Save Estrus settings</button> ',
             '<button name="action" value="delete_estrus_memory" formnovalidate>Delete current Estrus memory</button></form>',
             $actorPanel, '</main></html>';

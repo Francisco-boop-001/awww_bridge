@@ -13,6 +13,7 @@ if (in_array($type, ['ext_nsfw_npc_orgasm', 'ext_nsfw_orgasm', 'ext_awww_estrus_
     if ($event === null || !awwwEstrusEnabled()) {
         return;
     }
+    awwwEstrusSignalCry();
     try {
         // Confirm the count while it is fresh, before CHIM waits for MAIN.
         $prepared = awwwEstrusPrepareCry($GLOBALS['db'], $gameRequest, $event, $_GET['profile'] ?? null);
@@ -30,12 +31,30 @@ if (in_array($type, ['ext_nsfw_npc_orgasm', 'ext_nsfw_orgasm', 'ext_awww_estrus_
     terminate();
     exit;
 }
+if ($type === 'ext_awww_estrus_reaction') {
+    // Only a successfully checked, actor-targeted suggestion can enter this route.
+    terminate();
+    exit;
+}
 if (is_string($type) && strcasecmp($type, 'ext_passive_awww_estrus') === 0) {
     try {
         require_once __DIR__ . '/lib/estrus.php';
         if (awwwEstrusEnabled()) {
-            $event = awwwEstrusParse($gameRequest);
             $db = $GLOBALS['db'];
+            $body = $gameRequest[3] ?? null;
+            if (is_string($body) && !str_starts_with(ltrim($body), '{') && stripos($body, 'awww_suggestion@') !== false) {
+                require_once __DIR__ . '/lib/estrus_reaction.php';
+                $offer = awwwEstrusReactionParse($body);
+                $prepared = $offer === null ? null : awwwEstrusPrepareReaction($db, $gameRequest, $offer);
+                if ($prepared !== null) {
+                    $GLOBALS['external_fast_commands'][] = AWWW_ESTRUS_REACTION_EVENT;
+                    $GLOBALS['awww_estrus_offer'] = $prepared;
+                    $gameRequest[0] = AWWW_ESTRUS_REACTION_EVENT;
+                    $gameRequest[3] = '';
+                    return;
+                }
+            }
+            $event = awwwEstrusParse($gameRequest);
             if ($event !== null && ($scope = awwwEstrusCurrentScope($db, $gameRequest[1] ?? null)) !== null) {
                 awwwEstrusHandle($db, $scope, $event, time(), logEvent(...));
             }

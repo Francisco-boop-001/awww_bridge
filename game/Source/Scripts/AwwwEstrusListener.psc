@@ -12,6 +12,9 @@ String latestScene
 Int highestCount = -1
 Bool escapeObserved
 Float recoverAfter
+Float reactionDue
+Bool reactionHold
+String reactionPhase
 Int loadNonce
 Int encounterNumber
 Int eventSequence
@@ -67,10 +70,13 @@ Function ClearEncounter(Bool keepQueued = False)
     If !keepQueued
         queuedActor = None
     EndIf
-    If recoverAfter > 0.0
+    If recoverAfter > 0.0 || reactionDue > 0.0
         UnregisterForUpdate()
     EndIf
     recoverAfter = 0.0
+    reactionDue = 0.0
+    reactionPhase = ""
+    reactionHold = False
     escapeObserved = False
     targetActor = None
     targetThread = -1
@@ -192,6 +198,7 @@ Event OnEstrusEnded(Form akTarget, Bool abEscaped)
         SampleThread()
     EndIf
     If encounter == ending && recoverAfter == 0.0
+        reactionDue = 0.0
         recoverAfter = Utility.GetCurrentRealTime() + 3.0
         RegisterForSingleUpdate(3.0)
     EndIf
@@ -204,7 +211,11 @@ Event OnUpdate()
     EndIf
     String recovering = encounter
     Float recovery = recoverAfter
-    If recovery == 0.0 || closingEncounter != ""
+    If closingEncounter != ""
+        Return
+    EndIf
+    If recovery == 0.0
+        OfferReaction(recovering)
         Return
     EndIf
     Float remaining = recovery - Utility.GetCurrentRealTime()
@@ -298,6 +309,7 @@ Event OnOrgasm(String eventName, String sceneId, Float threadId, Form sender)
         Return
     EndIf
     If targetThread >= 0 && threadId == targetThread as Float && sender == targetActor
+        reactionDue = 0.0
         SampleThread()
     EndIf
 EndEvent
@@ -373,11 +385,88 @@ Function SampleThread()
     If scene == latestScene && count <= highestCount
         Return
     EndIf
+    Bool newClimax = count > 0 && count > highestCount
     RecordScene(scene)
     If count > highestCount
         highestCount = count
     EndIf
     Emit(sampling, "sample", ObservedFacts())
+    If encounter == sampling && scene == latestScene && count == highestCount && closingEncounter == "" && recoverAfter == 0.0
+        ScheduleReaction(scene, newClimax)
+    EndIf
+EndFunction
+
+Function ScheduleReaction(String scene, Bool newClimax)
+    String phase = StringUtil.Substring(scene, StringUtil.GetLength(expectedPrefix))
+    ; S41 through S46 are poses of S4. E4 and E41 are separate escape steps.
+    If StringUtil.GetNthChar(phase, 0) == "s"
+        phase = StringUtil.Substring(phase, 0, 2)
+    EndIf
+    If newClimax
+        reactionDue = 0.0
+        reactionPhase = phase
+        Return
+    EndIf
+    If phase == reactionPhase
+        Return
+    EndIf
+    reactionPhase = phase
+    reactionDue = 0.0
+    Bool longSet = expectedPrefix == "estrus_tentacle01_" || expectedPrefix == "estrus_tentacle02_" || \
+        expectedPrefix == "estrus_machine01_" || expectedPrefix == "estrus_etc02_"
+    If phase == "s8" || (phase == "s6" && !longSet)
+        Return
+    EndIf
+    ; Coalesce quick transitions and give passive intake a head start.
+    reactionHold = False
+    reactionDue = Utility.GetCurrentRealTime() + 1.0
+    RegisterForSingleUpdate(1.0)
+EndFunction
+
+Function OfferReaction(String expected)
+    Float due = reactionDue
+    If due <= 0.0 || expected == "" || expected != encounter || recoverAfter != 0.0
+        Return
+    EndIf
+    Float remaining = due - Utility.GetCurrentRealTime()
+    If reactionDue != due || encounter != expected || closingEncounter != "" || recoverAfter != 0.0
+        Return
+    EndIf
+    If remaining > 0.0
+        RegisterForSingleUpdate(remaining)
+        Return
+    EndIf
+    Actor who = targetActor
+    String name = targetName
+    String scene = latestScene
+    Int sequence = eventSequence
+    Int count = highestCount
+    Bool hold = reactionHold
+    reactionDue = 0.0
+    If !OwnsThread() || expected != encounter || sequence != eventSequence || count < 0 || \
+        OThread.GetScene(targetThread) != scene || OActor.GetTimesClimaxed(who) != count
+        Return
+    EndIf
+    String mode = "entry"
+    If hold
+        mode = "hold"
+    ElseIf reactionPhase == "s4" || reactionPhase == "s6"
+        ; At most one extra opportunity even when the pose never changes.
+        reactionHold = True
+        reactionDue = Utility.GetCurrentRealTime() + 30.0
+        RegisterForSingleUpdate(30.0)
+    EndIf
+    If !who.Is3DLoaded() || who.IsDead() || who.IsInDialogueWithPlayer() || AIAgentFunctions.isActorTalking(name) != 0
+        Return
+    EndIf
+    ; CHIM 3.5.1 treats "suggestion" streams as non-interrupting. Older
+    ; Awww! servers discard this non-JSON message on the passive route.
+    String msg = "awww_suggestion@" + expected + "@" + who.GetFormID() + "@" + sequence + "@" + count + "@" + scene + "@" + mode + "@" + name
+    If CanSend() && AIAgentFunctions.getAgentByName(name) == who && ReadActorMark(who) == expected && \
+        OwnsThread() && OActor.GetTimesClimaxed(who) == count && encounter == expected && eventSequence == sequence && \
+        latestScene == scene && closingEncounter == "" && recoverAfter == 0.0
+        AIAgentFunctions.requestMessageForEligibleActor(msg, "ext_passive_awww_estrus", name)
+    EndIf
 EndFunction
 
 Function RecordScene(String scene)

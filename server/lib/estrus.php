@@ -8,6 +8,7 @@ const AWWW_ESTRUS_EVENT = 'ext_passive_awww_estrus';
 const AWWW_ESTRUS_ACTIVE_SECONDS = 300;
 const AWWW_ESTRUS_AFTERMATH_SECONDS = 1800;
 const AWWW_ESTRUS_MAX_SECONDS = 86400;
+const AWWW_ESTRUS_REACTION_COOLDOWN = 25;
 const AWWW_ESTRUS_LONG_SETS = ['tentacle01', 'tentacle02', 'machine01', 'etc02'];
 const AWWW_ESTRUS_SHORT_SETS = ['machine02', 'etc01', 'etc07', 'etc08', 'etc09'];
 
@@ -221,10 +222,15 @@ function awwwEstrusAdvance(
             return null;
         }
         if ($scene !== null) {
+            if (awwwEstrusBaseStage($active['stage'] ?? '') !== awwwEstrusBaseStage($scene[1])) {
+                unset($active['reaction_id']);
+                $active['phase_at'] = $now;
+            }
             $active['stage'] = $scene[1];
         }
         if (isset($event['count'], $active['set'])) {
             if ($event['count'] > ($active['count'] ?? 0)) {
+                unset($active['reaction_id']);
                 $active['previous_count_ts'] = $active['count_ts'] ?? null;
                 $active['count_at'] = $now;
                 $active['count_ts'] = $event['ts'];
@@ -382,6 +388,11 @@ function awwwEstrusPose(string $set, string $stage, bool $forPrompt, bool $activ
     return $clause === null ? null : awwwEstrusPoseText($clause, $forPrompt, $active);
 }
 
+function awwwEstrusBaseStage(string $stage): string
+{
+    return strlen($stage) === 3 && str_starts_with($stage, 's') ? substr($stage, 0, 2) : $stage;
+}
+
 function awwwEstrusPhase(mixed $set, mixed $stage, bool $forPrompt, bool $active = false): ?string
 {
     if (!is_string($set) || !is_string($stage) || awwwEstrusScene("estrus_{$set}_{$stage}") !== [$set, $stage]) {
@@ -389,7 +400,7 @@ function awwwEstrusPhase(mixed $set, mixed $stage, bool $forPrompt, bool $active
     }
 
     // Estrus 0.2.5 scene names and OStim action definitions establish these phases.
-    $base = strlen($stage) === 3 && str_starts_with($stage, 's') ? substr($stage, 0, 2) : $stage;
+    $base = awwwEstrusBaseStage($stage);
     $climax = in_array($set, AWWW_ESTRUS_LONG_SETS, true) ? 's8' : 's6';
     $summary = match ($base) {
         's1' => $forPrompt
@@ -753,6 +764,12 @@ function awwwEstrusHandle(
 function awwwEstrusEnabled(): bool
 {
     return chimGetGeneralSettingBool('awww_bridge_estrus_enabled', false);
+}
+
+function awwwEstrusReactionChance(): int
+{
+    $chance = chimGetGeneralSettingInt('awww_bridge_estrus_reaction_chance', 60);
+    return $chance >= 0 && $chance <= 100 ? $chance : 60;
 }
 
 function awwwEstrusDuration(string $name, int $default): int

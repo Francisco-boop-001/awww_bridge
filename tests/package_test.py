@@ -10,11 +10,11 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-dev.16"
+VERSION = "0.1.0-dev.17"
 SERVER_FILES = {
     "manifest.json", "preprocessing.php", "prerequest.php", "prompts.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/actor_identity.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/estrus_reaction.php", "lib/actor_identity.php",
 }
 
 
@@ -26,7 +26,7 @@ PEX_HEADER = b"\xfa\x57\xc0\xde\x03\x02\x00\x01" + bytes(8)
 PEX_SYMBOLS = (b"AwwwCHIMBridge", b"AIAgentFunctions", b"logMessage")
 ESTRUS_SYMBOLS = (
     b"AwwwEstrusListener", b"AIAgentFunctions", b"logMessage", b"ext_passive_awww_estrus",
-    b"DispatchExternalCommand", b"getAgentByName",
+    b"DispatchExternalCommand", b"getAgentByName", b"requestMessageForEligibleActor", b"isActorTalking",
 )
 IDENTITY_SYMBOLS = (b"AwwwActorIdentity", b"AIAgentFunctions", b"logMessage", b"DispatchExternalCommand", b"getAgentByName", b"awww_scene")
 PEX_TAIL = b"\0\0\0\0\0"
@@ -63,7 +63,9 @@ class PackageTest(unittest.TestCase):
             self.build(root, root / "wrong-name", "AwwwEstrusListener.pex", listener="AwwwCHIMBridge.pex")
             header = PEX_HEADER + pex_string(b"K:\\Private\\AwwwEstrusListener.psc") + bytes(4)
             estrus.write_bytes(header + pex_table((*ESTRUS_SYMBOLS, b"requestMessageForActor")))
-            self.build(root, root / "estrus-reply", "passive Estrus")
+            self.build(root, root / "estrus-reply", "Estrus listener")
+            estrus.write_bytes(header + pex_table(ESTRUS_SYMBOLS[:-2]))
+            self.build(root, root / "estrus-old", "Estrus listener")
             estrus.write_bytes(header + pex_table(ESTRUS_SYMBOLS))
 
             self.build(root, root / "identity-missing", "AwwwActorIdentity.pex", omit_identity=True)

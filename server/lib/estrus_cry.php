@@ -10,6 +10,28 @@ const AWWW_ESTRUS_CRY_MAX_CLAIMS = 64;
 // Both CHIM natives stamp their packets with the same nanosecond clock.
 const AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS = 3_000_000_000;
 
+// A read-only lock on this shared file signals a cry from ingress through
+// delivery, including its wait for MAIN. Multiple cries can wait together.
+// A failed signal must never reject an actual cry.
+function awwwEstrusSignalCry(): void
+{
+    $handle = @fopen(__FILE__, 'rb');
+    if ($handle && @flock($handle, LOCK_SH)) {
+        $GLOBALS['awww_estrus_cry_signal'] = $handle;
+    }
+}
+
+function awwwEstrusCryIdle(): bool
+{
+    $handle = @fopen(__FILE__, 'rb');
+    if (!$handle) {
+        return false;
+    }
+    $idle = @flock($handle, LOCK_EX | LOCK_NB);
+    fclose($handle);
+    return $idle;
+}
+
 function awwwEstrusCryParse(#[SensitiveParameter] array $request): ?array
 {
     $payload = $request[3] ?? null;
@@ -81,9 +103,11 @@ function awwwEstrusPrepareCry(
         return null;
     }
 
+    $cancelRetried = false;
     $deadline = hrtime(true) + AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS * 1_000_000;
     do {
-        $view = awwwEstrusCrySnapshot(awwwEstrusNpc($db, $name), $scope, $name);
+        $npc = awwwEstrusNpc($db, $name);
+        $view = awwwEstrusCrySnapshot($npc, $scope, $name);
         if ($view !== null) {
             $encounter = $view['encounter'];
             if (($encounter['set'] ?? null) !== $event['set'] || !is_int($encounter['started_ts'] ?? null) ||
@@ -108,6 +132,18 @@ function awwwEstrusPrepareCry(
         }
         // The native callback can reach Apache before the passive count sample.
         if (connection_aborted() || hrtime(true) >= $deadline) {
+            // A matching callback can time out before the passive counter arrives.
+            // Retire just the pending stage token so the line cannot resume after
+            // this request releases its signal. Never manufacture or spend a count.
+            if (!empty($view['active']) && isset($view['encounter']['reaction_id'])) {
+                $state = $view['state'];
+                unset($state['active']['reaction_id']);
+                $outcome = awwwEstrusCommit($db, $npc, $state, $scope['init_id'] ?? null);
+                if ($outcome === 'conflict' && !$cancelRetried) {
+                    $cancelRetried = true;
+                    continue;
+                }
+            }
             return null;
         }
         usleep(50000);

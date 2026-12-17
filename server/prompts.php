@@ -2,6 +2,39 @@
 declare(strict_types=1);
 
 global $gameRequest;
+if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
+    $offer = $GLOBALS['awww_estrus_offer'] ?? null;
+    if (!is_array($offer) || !awwwEstrusReactionCurrent($offer)) {
+        terminate();
+        exit;
+    }
+    $source = awwwEstrusSource($offer['set']);
+    $phase = awwwEstrusPhase($offer['set'], $offer['stage'], true, true);
+    $timing = $offer['hold'] ? 'This has been going on for a while. ' : '';
+    $GLOBALS['PROMPTS'][$gameRequest[0]] = [
+        'cue' => [
+            "The cause is {$source}. {$phase} {$timing}React aloud in your own voice and personality. " .
+            "Give one brief spontaneous exclamation or muttered thought, at most ten words. " .
+            "It has no addressee. No names, second person, requests, replies, narration or actions. " .
+            "Do not assume anyone caused this or is present. Do not describe or imitate a climax. " .
+            "Give only the sound or words spoken.",
+        ],
+        'extra' => [
+            'force_tokens_max' => 64,
+            'transformer' => static function (string $line) use ($offer): string {
+                static $used = false;
+                $GLOBALS['SCRIPTLINE_LISTENER'] = '';
+                if ($used || !awwwEstrusReactionText($line, (string) ($GLOBALS['PLAYER_NAME'] ?? '')) ||
+                    !awwwEstrusReactionCurrent($offer)) {
+                    return '';
+                }
+                $used = true;
+                return $line;
+            },
+        ],
+    ];
+    return;
+}
 $source = $GLOBALS['awww_estrus_cry_source'] ?? null;
 if (($gameRequest[0] ?? null) !== 'ext_awww_estrus_cry' || !is_string($source)) {
     return;

@@ -70,13 +70,27 @@ check($deleted === 200 && $npc->getPluginData(7, 'awww_bridge') === null &&
 check($npc->getPluginData(7, 'awww_fixture_other') === ['keep' => 5], 'memory deletion preserves other namespaces');
 check(!str_contains($result, 'Private Fixture'), 'settings response never lists NPC names');
 
+check(str_contains($html, 'name="reaction_chance" value="60"') &&
+    str_contains($html, 'name="reaction_cooldown_seconds" value="25"'), 'reaction defaults are visible');
 $estrusForm = ['action' => 'save_estrus', 'csrf' => $token[1], 'estrus_enabled' => 'on',
-    'active_seconds' => '90', 'aftermath_seconds' => '600'];
-[$estrusSaved] = pageRequest($page, 'POST', $estrusForm);
+    'active_seconds' => '90', 'aftermath_seconds' => '600',
+    'reaction_chance' => '0', 'reaction_cooldown_seconds' => '45'];
+[$estrusSaved, $savedHtml] = pageRequest($page, 'POST', $estrusForm);
+check(str_contains($savedHtml, 'name="reaction_chance" value="0"') &&
+    str_contains($savedHtml, 'name="reaction_cooldown_seconds" value="45"') &&
+    str_contains($savedHtml, 'name="active_seconds" value="90"') &&
+    str_contains($savedHtml, 'name="aftermath_seconds" value="600"'), 'save response shows the four newly committed values');
 check($estrusSaved === 200 && chimGetGeneralSettingBool('awww_bridge_estrus_enabled', false) &&
     !chimGetGeneralSettingBool('awww_bridge_enabled', true), 'Estrus enable leaves the existing Awww toggle unchanged');
 check(chimGetGeneralSettingInt('awww_bridge_estrus_active_seconds') === 90 &&
     chimGetGeneralSettingInt('awww_bridge_estrus_aftermath_seconds') === 600, 'save independent window lengths');
+check(chimGetGeneralSettingInt('awww_bridge_estrus_reaction_chance', -1) === 0 &&
+    chimGetGeneralSettingInt('awww_bridge_estrus_reaction_cooldown_seconds') === 45, 'zero chance disables only reactions');
+foreach ([['reaction_chance', '101'], ['reaction_chance', '-1'], ['reaction_chance', '10.5'],
+    ['reaction_chance', []], ['reaction_cooldown_seconds', '0'], ['reaction_cooldown_seconds', '86401']] as [$key, $bad]) {
+    [$code] = pageRequest($page, 'POST', array_replace($estrusForm, [$key => $bad, 'active_seconds' => '123']));
+    check($code === 400 && chimGetGeneralSettingInt('awww_bridge_estrus_active_seconds') === 90, 'invalid reaction settings reject the whole form');
+}
 foreach (['0', 'abc', '86401'] as $invalidSeconds) {
     [$invalidEstrus] = pageRequest($page, 'POST', array_replace($estrusForm, ['active_seconds' => $invalidSeconds]));
     check($invalidEstrus === 400 && chimGetGeneralSettingInt('awww_bridge_estrus_active_seconds') === 90,

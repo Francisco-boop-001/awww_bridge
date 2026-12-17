@@ -1,9 +1,9 @@
 {
   "name": "awww_bridge",
-  "version": "0.1.0-dev.16",
+  "version": "0.1.0-dev.17",
   "schema_version": 2,
   "git_repo": "Francisco-boop-001/awww_bridge",
   "config_url": "../ext/awww_bridge/index.php",
-  "description": "Records Awww! scenes and optionally adds actor-scoped Estrus context for CHIM-managed NPCs.",
+  "description": "Records Awww! scenes and optionally adds actor-scoped Estrus context, spontaneous stage reactions and outcries for CHIM-managed NPCs.",
   "server_compatibility_reference": "3b40f9abfb135e22b4abb578e98ac0270b778760"
 }
