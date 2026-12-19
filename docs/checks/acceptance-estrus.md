@@ -141,3 +141,14 @@ The native request carries an Awww! suggestion marker. [CHIM's client](https://g
 - Game-only ZIP — `494479964af42f015120206aecf110f08771c0651d75fef425ab9ffd60eee768`
 - CHIM package — `041b649284e058e3705a01d2bd0e343cc2441bfbf00d2ed4befa38ed4c990d25`
 - CHIM catalog archive — `5be35f72c53cb141936071291b54887f366c20f90addc440dad58690f5eaccf9`
+
+## Stage reaction delivery in 0.1.0-dev.18
+
+Use the dev.17 or dev.18 game listener with server dev.18. This update changes the server only. Follow the [disposable gameplay check](#disposable-gameplay-check) and check these additional cases.
+
+1. With reactions at 100%, confirm the stage request uses the chosen connector's configured completion budget. Check only the numeric limit. For fallback, check the fallback connector's own budget. No plugin override of 64 should apply to the stage request.
+2. A single line with two short exclamations is eligible. Check that it is unaddressed and causes no reply. An ordinary transition from S1 to S2 may let a pending reaction finish within 10 seconds of the transition and 20 seconds of acceptance. A 53-second-old reply must stay silent.
+3. On a long hold, check a delayed opportunity at 85 seconds after a fresh pose sample. Repeated offers for that hold, stale observations and any offer in a climax phase must stay silent.
+4. During a slow reaction, verify the count and cry can complete independently. Check that no old reaction plays over the cry. Repeat with a normal conversation taking the dialogue lock and confirm that the optional response yields.
+
+Use the CHIM clock for elapsed time. A cached catalog version, HTTP 200, and server-side generation alone cannot establish audible playback.

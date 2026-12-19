@@ -4,8 +4,11 @@ declare(strict_types=1);
 global $gameRequest;
 if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
     $offer = $GLOBALS['awww_estrus_offer'] ?? null;
-    if (is_array($offer) && awwwEstrusReactionCurrent($offer)) {
-        $current = static fn(): bool => awwwEstrusReactionCurrent($offer);
+    // Do not hold up a cry through model retries or voice synthesis. CHIM skips
+    // its normal lock for this route, so try MAIN again only at delivery.
+    if (is_array($offer) && awwwEstrusReactionCurrent($offer) && SemaphoreManager::release('MAIN')) {
+        $current = static fn(): bool => SemaphoreWait('MAIN', 0, 1, static fn(): bool => false) &&
+            awwwEstrusReactionCurrent($offer);
         $wire = awwwEstrusReactionWire($offer['name'], (string) ($GLOBALS['PLAYER_NAME'] ?? ''), $current);
         if (ob_start($wire, 1)) {
             $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;

@@ -14,13 +14,13 @@ if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
     $GLOBALS['PROMPTS'][$gameRequest[0]] = [
         'cue' => [
             "The cause is {$source}. {$phase} {$timing}React aloud in your own voice and personality. " .
-            "Give one brief spontaneous exclamation or muttered thought, at most ten words. " .
+            "Give one brief spontaneous reaction, up to two short sentences and 18 words total. " .
             "It has no addressee. No names, second person, requests, replies, narration or actions. " .
             "Do not assume anyone caused this or is present. Do not describe or imitate a climax. " .
             "Give only the sound or words spoken.",
         ],
         'extra' => [
-            'force_tokens_max' => 64,
+            // The connector budget covers reasoning and the entire JSON object. Limit speech below.
             'transformer' => static function (string $line) use ($offer): string {
                 static $used = false;
                 $GLOBALS['SCRIPTLINE_LISTENER'] = '';

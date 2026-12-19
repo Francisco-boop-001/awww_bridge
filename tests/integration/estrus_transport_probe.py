@@ -144,9 +144,11 @@ class Probe:
         $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
         if ($gameRequest[0] === 'ext_awww_estrus_reaction') {
             $trace = getenv('AWWW_TRACE');
-            file_put_contents($trace . '/stage-cue', json_encode([$request, $gameRequest[3], $GLOBALS['HERIKA_NAME']]));
-            $line = $TRANSFORMER_FUNCTION('That click!');
-            if ($line !== 'That click!' || $GLOBALS['SCRIPTLINE_LISTENER'] !== '' ||
+            file_put_contents($trace . '/stage-cue', json_encode([$request, $gameRequest[3], $GLOBALS['HERIKA_NAME'],
+                $GLOBALS['FORCE_MAX_TOKENS'] ?? null]));
+            $text = 'No! The whole floor is shaking and the gears are still turning!';
+            $line = $TRANSFORMER_FUNCTION($text);
+            if ($line !== $text || $GLOBALS['SCRIPTLINE_LISTENER'] !== '' ||
                 $TRANSFORMER_FUNCTION('A second sentence.') !== '') throw new RuntimeException('Bad reaction');
             // Simulate a slow voice provider between prompt processing and the final CHIM stream.
             $deadline = microtime(true) + 10;
@@ -826,6 +828,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 time.sleep(.02)
             assert path.exists(), "expected synthetic generation to start"
 
+        expected_line = "No! The whole floor is shaking and the gears are still turning!/fear////1/explicit_disable_rechat/abc"
         cue = self.trace / "stage-cue"
         observe("start", 1, set="Tentacle02")
         observe("sample", 2, scene=scene, count=0)
@@ -844,8 +847,9 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         self.sql("UPDATE general_settings SET value='0' WHERE id='awww_bridge_estrus_reaction_chance'")
         assert stage(2, scene) == [] and not cue.exists(), "operator can disable spontaneous speech"
         self.sql("UPDATE general_settings SET value='100' WHERE id='awww_bridge_estrus_reaction_chance'")
-        assert stage(2, scene) == [f"{actor}|ScriptQueue|That click!/fear////1/explicit_disable_rechat/abc"]
-        request, data, responder = json.loads(cue.read_text())
+        assert stage(2, scene) == [f"{actor}|ScriptQueue|{expected_line}"]
+        request, data, responder, forced_limit = json.loads(cue.read_text())
+        assert forced_limit is None, "the JSON envelope and reasoning need each connector's own output budget"
         assert responder == actor and "tentacles" in request and "no addressee" in request
         assert "Hawke" not in request + data and "suggestion@" not in request + data
         cue.unlink()
@@ -869,13 +873,12 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 wait_for(cue)
                 observe("sample", 6, scene=stage6, count=1)
                 cry = executor.submit(trigger, stage6)
-                time.sleep(.3)
-                assert not cry.done(), "cry waits during in-flight generation"
+                result = cry.result(timeout=5)
+                assert not pending.done(), "the cry must not wait for the optional provider"
                 observe("end", 7, scene=stage6, count=1)
             finally:
                 hold.unlink(missing_ok=True)
             assert pending.result() == [], "late reaction dropped at final wire boundary"
-            result = cry.result()
             assert result and result["event"] == "ext_awww_estrus_cry" and result["listener"] == ""
         assert trigger(stage6) is None and stage(5, stage6) == []
         assert self.sql(f"""SELECT plugin_extended_data->'awww_estrus'->'completed'->>'cry_count'
@@ -887,20 +890,20 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert stage(2, machine, **ff_turn, answer=lambda token: ff_packet("proof", challenge=token)) == []
         assert not cue.exists()
         assert stage(2, machine, **ff_turn, answer=lambda token: ff_packet("proof", "75-2", challenge=token)) == [
-            f"{ff}|ScriptQueue|That click!/fear////1/explicit_disable_rechat/abc"]
+            f"{ff}|ScriptQueue|{expected_line}"]
         assert "Dwemer" in cue.read_text()
         cue.unlink()
         # A hold is tied to elapsed time in the normalized phase, independent of variations.
         self.sql(f"""UPDATE public.core_npc_master SET plugin_extended_data =
             jsonb_set(jsonb_set(plugin_extended_data, '{{awww_estrus,active,phase_at}}',
-                to_jsonb(floor(extract(epoch from now()))::bigint-31)), '{{awww_estrus,active,reaction_at}}', '1')
+                to_jsonb(floor(extract(epoch from now()))::bigint-85)), '{{awww_estrus,active,reaction_at}}', '1')
             WHERE npc_name='{ff}'""")
         new_pose = "Estrus_Machine01_S46"
         assert self.send(1401, "legacy", ff_packet("sample", "75-2", seq=3, scene=new_pose, count=0)) == (200, CLOSE)
         assert stage(3, new_pose, **ff_turn) == [] and not cue.exists()
         assert stage(3, new_pose, mode="hold", **ff_turn,
                      answer=lambda token: ff_packet("proof", "75-2", challenge=token)) == [
-                         f"{ff}|ScriptQueue|That click!/fear////1/explicit_disable_rechat/abc"]
+                         f"{ff}|ScriptQueue|{expected_line}"]
         assert "going on for a while" in cue.read_text()
         assert stage(3, new_pose, mode="hold", **ff_turn) == []
         # An accepted native callback can arrive without its matching count packet.
@@ -920,13 +923,73 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             assert stale.result() == [], "expired callback still cancels the older in-flight stage"
         assert self.send(1401, "legacy", json.dumps(observe2 | dict(kind="sample", seq=3, scene=scene, count=1))) == (200, CLOSE)
         assert trigger()["event"] == "ext_awww_estrus_cry", "the callback-only cancellation spent no cry"
+        # The first observed generation took 10.3 s. The stage had advanced once at 4 s.
+        cue.unlink()
+        early = dict(observe2, encounter_id="74-4")
+        one, two = "Estrus_Tentacle02_S1", "Estrus_Tentacle02_S2"
+        def early_packet(**facts):
+            assert self.send(1401, "legacy", json.dumps(early | facts)) == (200, CLOSE)
+        early_packet(kind="start", seq=1, set="Tentacle02")
+        early_packet(kind="sample", seq=2, scene=one, count=0)
+        hold.touch()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            delayed = executor.submit(stage, 2, one, mark="74-4")
+            try:
+                wait_for(cue)
+                early_packet(kind="sample", seq=3, scene=two, count=0)
+                self.sql(f"""UPDATE public.core_npc_master SET plugin_extended_data =
+                    jsonb_set(jsonb_set(plugin_extended_data, '{{awww_estrus,active,phase_at}}',
+                        to_jsonb(floor(extract(epoch from now()))::bigint-7)), '{{awww_estrus,active,reaction_at}}',
+                        to_jsonb(floor(extract(epoch from now()))::bigint-11)) WHERE npc_name='{actor}'""")
+            finally:
+                hold.unlink(missing_ok=True)
+            speech = delayed.result()
+            assert len(speech) == 1 and "/fear////1/explicit_disable_rechat/" in speech[0], speech
+        cue.unlink()
+        # If a normal turn has started, the optional line must yield again at delivery.
+        early = dict(early, encounter_id="74-5")
+        early_packet(kind="start", seq=1, set="Tentacle02")
+        early_packet(kind="sample", seq=2, scene=one, count=0)
+        hold.touch()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            delayed = executor.submit(stage, 2, one, mark="74-5")
+            try:
+                wait_for(cue)
+                with subprocess.Popen(["php", "-r", locker], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as owner:
+                    try:
+                        assert owner.stdout.readline().strip() == b"held", "generation must yield MAIN"
+                        hold.unlink(missing_ok=True)
+                        assert delayed.result(timeout=4) == [], "late optional speech cannot interrupt a normal turn"
+                    finally:
+                        owner.stdin.close()
+            finally:
+                hold.unlink(missing_ok=True)
+        # Closing while an unrelated turn owns MAIN must not lose a verified cry.
+        early_packet(kind="sample", seq=3, scene=scene, count=1)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with subprocess.Popen(["php", "-r", locker], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as owner:
+                try:
+                    assert owner.stdout.readline().strip() == b"held"
+                    before = self.entries().count("main")
+                    queued = executor.submit(trigger)
+                    until = time.monotonic() + 5
+                    while self.entries().count("main") == before and time.monotonic() < until:
+                        time.sleep(.02)
+                    assert self.entries().count("main") > before and not queued.done()
+                    early_packet(kind="end", seq=4, scene=scene, count=1)
+                finally:
+                    owner.stdin.close()
+            after_close = queued.result(timeout=5)
+            assert after_close and after_close["event"] == "ext_awww_estrus_cry"
+            assert after_close["listener"] == "" and trigger() is None
+        print("PASS connector budget, adjacent phase grace, busy delivery, cry preemption and queued close", flush=True)
         # A verified cry keeps priority even with spontaneous frequency set to zero.
         self.sql("UPDATE general_settings SET value='0' WHERE id='awww_bridge_estrus_reaction_chance'")
         assert self.send(1401, "legacy", ff_packet("sample", "75-2", seq=4, scene=new_pose, count=1)) == (200, CLOSE)
         outcry = trigger(new_pose, name=ff, answer=lambda token: ff_packet("proof", "75-2", challenge=token))
         assert outcry and outcry["event"] == "ext_awww_estrus_cry" and outcry["listener"] == ""
         print("PASS busy MAIN dropped the stage, long hold fired once, 0% preserved the FF cry", flush=True)
-        print("PASS reactions: unaddressed single frame, actor proof, cooldown, late suppression, delayed cry once", flush=True)
+        print("PASS reactions: unaddressed single frame, actor proof, cooldown, late suppression, priority cry once", flush=True)
         print("PASS ShARMAT compatibility: verified speaker, unaddressed cue, replay and mute checks, ordinary OStim", flush=True)
 
     def race(self, *payloads):

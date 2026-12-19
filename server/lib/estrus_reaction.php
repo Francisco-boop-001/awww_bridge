@@ -29,11 +29,14 @@ function awwwEstrusReactionSlot(array $active, bool $hold, int $now, int $cooldo
     $phase = awwwEstrusBaseStage($stage);
     $climax = in_array($set, AWWW_ESTRUS_LONG_SETS, true) ? 's8' : 's6';
     $age = $now - ($active['phase_at'] ?? 0);
+    // Papyrus timers pause in menus. A later hold still needs a recent observation.
+    $sampleAge = $now - ($active['at'] ?? $active['phase_at'] ?? 0);
     $slot = $phase . ($hold ? '_hold' : '');
     if (awwwEstrusScene("estrus_{$set}_{$stage}") !== [$set, $stage] || $phase === $climax ||
         isset($active['reactions'][$slot]) ||
         (isset($active['reaction_at']) && $now - $active['reaction_at'] < $cooldown) ||
-        ($hold ? (!in_array($phase, ['s4', 's6'], true) || $age < 30 || $age > 45) : ($age < 0 || $age > 8))) {
+        ($hold ? (!in_array($phase, ['s4', 's6'], true) || $age < 30 || $age > 120 ||
+            $sampleAge < 0 || $sampleAge > 45) : ($age < 0 || $age > 8))) {
         return null;
     }
     $count = $active['count'] ?? 0;
@@ -47,6 +50,20 @@ function awwwEstrusReactionSlot(array $active, bool $hold, int $now, int $cooldo
 function awwwEstrusReactionWins(int $chance, int $roll): bool
 {
     return $roll <= $chance;
+}
+
+function awwwEstrusReactionTimely(array $active, array $offer, int $now): bool
+{
+    $age = $now - ($active['reaction_at'] ?? 0);
+    if (!isset($active['reaction_id']) || $active['reaction_id'] !== $offer['reaction_id'] || $age < 0 || $age > 20) {
+        return false;
+    }
+    $stage = $active['stage'] ?? '';
+    if (awwwEstrusBaseStage($stage) === awwwEstrusBaseStage($offer['stage'])) {
+        return true;
+    }
+    $sinceStep = $now - ($active['phase_at'] ?? 0);
+    return $sinceStep >= 0 && $sinceStep <= 10 && awwwEstrusNextPhase($active['set'], $offer['stage'], $stage);
 }
 
 // Check the same live row that owns this encounter. A delayed offer cannot switch
@@ -65,13 +82,11 @@ function awwwEstrusReactionView(object $db, array $offer, bool $sending = false)
     }
     $active = $view['encounter'];
     if ($view['ref'] !== $offer['ref'] || $active['id'] !== $offer['id'] || $active['set'] !== $offer['set'] ||
-        ($active['count'] ?? null) !== $offer['count'] || ($active['started_ts'] ?? PHP_INT_MAX) > (int) $offer['ts'] ||
-        awwwEstrusBaseStage($active['stage'] ?? '') !== awwwEstrusBaseStage($offer['stage'])) {
+        ($active['count'] ?? null) !== $offer['count'] || ($active['started_ts'] ?? PHP_INT_MAX) > (int) $offer['ts']) {
         return null;
     }
     if ($sending) {
-        return ($active['reaction_id'] ?? null) === $offer['reaction_id'] &&
-            time() - $active['reaction_at'] <= 20 ? $view : null;
+        return awwwEstrusReactionTimely($active, $offer, time()) ? $view : null;
     }
     if ($active['seq'] !== $offer['seq'] || $active['stage'] !== $offer['stage'] || $active['gamets'] > $offer['gamets']) {
         return null;
@@ -106,8 +121,10 @@ function awwwEstrusPrepareReaction(object $db, array $request, array $offer): ?a
         !awwwEstrusRequestProof($offer['name'], $ref, $scope, $mark, $actorId, $npcId)) {
         return null;
     }
-    // CHIM calls the callback immediately after a failed nonblocking acquire.
-    if (!SemaphoreWait('MAIN', 0, 1, static fn(): bool => false)) {
+    // Serialize only optional generations for the lifetime of this request.
+    // Ordinary dialogue and cries never acquire this semaphore.
+    $skip = static fn(): bool => false;
+    if (!SemaphoreWait('AWWW_ESTRUS_REACTION', 0, 1, $skip) || !SemaphoreWait('MAIN', 0, 1, $skip)) {
         return null;
     }
     $view = awwwEstrusReactionView($db, $offer);
@@ -141,9 +158,10 @@ function awwwEstrusReactionCurrent(array $offer): bool
 
 function awwwEstrusReactionText(string $text, string $player): bool
 {
-    return trim($text) !== '' && strlen($text) <= 180 && preg_match_all('/\S+/u', $text) <= 10 &&
+    return trim($text) !== '' && strlen($text) <= 180 && preg_match_all('/\S+/u', $text) <= 18 &&
+        preg_match_all('/[.!?]+\s+\p{L}/u', $text) <= 1 &&
         ($player === '' || stripos($text, $player) === false) &&
-        preg_match('/[\r\n|\/]|[.!?]\s+\p{L}|\b(?:you|your|yours|yourself|help me|save me|dragonborn)\b/iu', $text) === 0;
+        preg_match('/[\r\n|\/]|\b(?:you|your|yours|yourself|help me|save me|dragonborn)\b/iu', $text) === 0;
 }
 
 // CHIM can select an open-rechat target *after* the prompt transformer.

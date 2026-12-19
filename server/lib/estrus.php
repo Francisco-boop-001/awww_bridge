@@ -223,7 +223,10 @@ function awwwEstrusAdvance(
         }
         if ($scene !== null) {
             if (awwwEstrusBaseStage($active['stage'] ?? '') !== awwwEstrusBaseStage($scene[1])) {
-                unset($active['reaction_id']);
+                // Delivery may trail one forward step. A reversal must never revive old speech.
+                if (!awwwEstrusNextPhase($scene[0], $active['stage'] ?? '', $scene[1])) {
+                    unset($active['reaction_id']);
+                }
                 $active['phase_at'] = $now;
             }
             $active['stage'] = $scene[1];
@@ -391,6 +394,15 @@ function awwwEstrusPose(string $set, string $stage, bool $forPrompt, bool $activ
 function awwwEstrusBaseStage(string $stage): string
 {
     return strlen($stage) === 3 && str_starts_with($stage, 's') ? substr($stage, 0, 2) : $stage;
+}
+
+// Exclude escapes, exhaustion, and both the short and long sets' climax transitions.
+function awwwEstrusNextPhase(string $set, string $from, string $to): bool
+{
+    $first = awwwEstrusBaseStage($from);
+    $climax = in_array($set, AWWW_ESTRUS_LONG_SETS, true) ? 8 : 6;
+    return preg_match('/\As[1-6]\z/', $first) === 1 &&
+        (int) $first[1] + 1 < $climax && awwwEstrusBaseStage($to) === 's' . ((int) $first[1] + 1);
 }
 
 function awwwEstrusPhase(mixed $set, mixed $stage, bool $forPrompt, bool $active = false): ?string

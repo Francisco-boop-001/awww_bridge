@@ -48,3 +48,18 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - The independent review identified timeout cancellation, stale phase re-entry and stale settings after save. Each had a failing regression and passed after correction. Output is limited to one short, unaddressed speech frame with explicit rechat suppression.
 - The extracted dev.17 package passed 338 PHP checks, 50 isolated PostgreSQL checks and the pinned HTTP suite including 31 settings checks. All three Papyrus source contracts and three Python ESP/archive tests passed. Caprica compiled all three scripts with expected custom-event warnings. The ESP did not change. The catalog, embedded and standalone payloads matched.
 - Gameplay, model wording and audible playback remain untested. A provider call already running can delay a cry. A line already handed to Skyrim cannot be withdrawn. No live installation or publication was performed.
+
+# Restore timely stage reactions in dev.18
+
+- [x] Trace connector 94 and the stages that produced no playable response. Keep the live setup read-only.
+- [x] Reproduce the short connector budget, delayed stages, held phase and rejected speech in failing tests.
+- [x] Adjust Awww! generation and delivery while preserving actor, encounter, load, outcry and rechat protections.
+- [x] Exercise the isolated CHIM collision fixtures, verify the archives and review the changes.
+
+
+## Dev.18 review
+
+- A 64-token override on stage prompts cut off a structured response before the message field. A second HTTP 200 stream contained a provider error. CHIM records its category and drops that frame before debug logging, so its upstream detail is unknown. In a disconnected comparison the pinned driver built 64 for both dev.17 test requests and the configured 4096 and 3000 for dev.18. Replay of the truncated, provider-error and complete cases returned the expected parser statuses.
+- The actor and count checks still apply at delivery. A line may trail one forward step for ten seconds within its twenty-second lifetime. A recent sample can keep the single hold offer eligible through a pause. The cry prompt and claim path are unchanged.
+- Passed 350 PHP checks, 50 PostgreSQL checks, 31 settings checks, all three Papyrus contracts and three ESP and packaging tests. The extracted server passed the network-isolated CHIM probe. A cry finished during a pending reaction, a normal turn suppressed a late line, and a cry waiting on an unrelated turn survived close exactly once.
+- All 17 server files match across the web archive, standalone package and source. Game runtime files match dev.17. The live setup was read-only. No real model, voice, installation or gameplay test was run for this candidate.

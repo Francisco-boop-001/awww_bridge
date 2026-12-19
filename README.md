@@ -1,14 +1,18 @@
 # Awww! to CHIM
 
-## Spontaneous reactions in 0.1.0-dev.17
+## Spontaneous reactions in 0.1.0-dev.18
 
-Use the matching game and CHIM packages. Existing Estrus recording switches still apply. The new reactions need the dev.17 listener and extension. No extra ESP, ShARMAT patch or animation files are required.
+If the dev.17 listener is already installed, update only the server extension to dev.18. The game scripts and ESP are unchanged. Existing Estrus recording switches still apply. No extra ESP, ShARMAT patch or animation files are required.
 
 In CHIM open the Awww! plugin page. Under **Record Estrus encounters**, set **Spontaneous reaction chance** (0–100%, default 60%) and **Time between spontaneous reactions** (1–86400 seconds, default 25). Click **Save Estrus settings**. A chance of 0% leaves recording and ShARMAT outcries alone. Accepted reactions use the NPC's normal CHIM voice and may use a model and voice request.
 
-The companion can react to a change of phase and gets one additional opportunity after about 30 seconds in a sustained phase. A pose change within a phase does not restart it. The bridge drops optional speech if CHIM is busy, the actor cannot be verified, or a cry takes priority. CHIM may still need to finish a request already in progress before it generates the cry. A line already delivered to the client cannot be recalled.
+The companion can react to a new phase and gets one extra chance after about 30 seconds in a sustained phase. Changing poses does not restart the timer. After a pause the bridge accepts that extra chance up to two minutes into the phase if the last sample is at most 45 seconds old.
 
-See [the disposable gameplay check](docs/checks/acceptance-estrus.md#spontaneous-reactions-in-010-dev17).
+Each connector uses its configured completion budget for stage reactions, including reasoning and the JSON response. Speech is limited to one unaddressed line of up to two short sentences and 18 words. A pending line expires after 20 seconds. During that time it may follow one normal forward step by up to 10 seconds. Climaxes, escapes, endings, a new count or loss of actor verification cancel the earlier line.
+
+Optional generation yields the dialogue lock during model and voice requests. A cry can proceed while the optional request is in flight. The bridge checks for a busy turn and a pending cry again before sending speech. A line already delivered to the client cannot be recalled.
+
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#stage-reaction-delivery-in-010-dev18).
 
 ## Combined FF actor candidate 0.1.0-dev.16
 
