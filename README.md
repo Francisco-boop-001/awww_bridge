@@ -1,8 +1,12 @@
 # Awww! to CHIM
 
-## Spontaneous reactions in 0.1.0-dev.18
+## Spontaneous reactions in 0.1.0-dev.19
 
-If the dev.17 listener is already installed, update only the server extension to dev.18. The game scripts and ESP are unchanged. Existing Estrus recording switches still apply. No extra ESP, ShARMAT patch or animation files are required.
+With the dev.17 or dev.18 listener installed, update only the server extension to dev.19. The game scripts and ESP are unchanged. Existing Estrus recording switches still apply. No extra ESP, ShARMAT patch or animation files are required.
+
+During a capture, the companion gets a different emotional direction as the situation changes. Sustained stages have their own directions. The bridge skips repeated wording using word fingerprints for up to three accepted stage lines from this actor's current encounter. No dialogue is copied into the next instruction. A skipped line does not get a second roll.
+
+For a verified cry the bridge chooses a short wordless sound from eight variants, ordered by encounter and count. CHIM still supplies the voice. The request allows a single speech frame, with no listener or rechat. Narration and translation cannot replace this sound. No setting is added.
 
 In CHIM open the Awww! plugin page. Under **Record Estrus encounters**, set **Spontaneous reaction chance** (0–100%, default 60%) and **Time between spontaneous reactions** (1–86400 seconds, default 25). Click **Save Estrus settings**. A chance of 0% leaves recording and ShARMAT outcries alone. Accepted reactions use the NPC's normal CHIM voice and may use a model and voice request.
 
@@ -12,7 +16,7 @@ Each connector uses its configured completion budget for stage reactions, includ
 
 Optional generation yields the dialogue lock during model and voice requests. A cry can proceed while the optional request is in flight. The bridge checks for a busy turn and a pending cry again before sending speech. A line already delivered to the client cannot be recalled.
 
-See [the disposable gameplay check](docs/checks/acceptance-estrus.md#stage-reaction-delivery-in-010-dev18).
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#speech-variation-in-010-dev19).
 
 ## Combined FF actor candidate 0.1.0-dev.16
 

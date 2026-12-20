@@ -10,11 +10,11 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-dev.18"
+VERSION = "0.1.0-dev.19"
 SERVER_FILES = {
     "manifest.json", "preprocessing.php", "prerequest.php", "prompts.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
-    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/estrus_reaction.php", "lib/actor_identity.php",
+    "lib/host.php", "lib/core_host.php", "lib/estrus.php", "lib/estrus_proof.php", "lib/estrus_cry.php", "lib/estrus_reaction.php", "lib/estrus_voice.php", "lib/actor_identity.php",
 }
 
 

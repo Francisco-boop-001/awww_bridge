@@ -14,6 +14,7 @@ final class ActorFixtureDb
 {
     private PgSql\Connection $link;
     public bool $reconnectAfterLock = false;
+    public bool $signalOnCommit = false;
 
     public function __construct(private string $socket)
     {
@@ -36,6 +37,10 @@ final class ActorFixtureDb
             throw new RuntimeException('Fixture query failed');
         }
         $row = pg_fetch_assoc($result) ?: [];
+        if ($this->signalOnCommit && str_contains($sql, 'WITH changed AS')) {
+            $this->signalOnCommit = false;
+            awwwEstrusSignalCry();
+        }
         if ($this->reconnectAfterLock && str_contains($sql, 'pg_try_advisory_lock')) {
             $this->reconnectAfterLock = false;
             $this->connect();
@@ -355,6 +360,7 @@ try {
 }
 check($wire === "\r\n\r\n" && in_array('ext_awww_estrus_cry', $GLOBALS['external_fast_commands'] ?? [], true),
     'a busy cry emits only an empty frame and hands its already-acquired MAIN lock back to CHIM');
+$level = ob_get_level();
 try {
     require __DIR__ . '/../../server/prerequest.php';
 } catch (AwwwFixtureClosed) {
@@ -366,8 +372,11 @@ require __DIR__ . '/../../server/prompts.php';
 $prompts = $GLOBALS['PROMPTS']['ext_awww_estrus_cry'] ?? [];
 $GLOBALS['SCRIPTLINE_LISTENER'] = 'Dova';
 check(str_contains($prompts['cue'][0] ?? '', 'has ended') &&
-    ($prompts['extra']['transformer'] ?? static fn(string $s): string => $s)('Ah!') === 'Ah!' &&
-    $GLOBALS['SCRIPTLINE_LISTENER'] === '', 'the delayed cry uses past tense and has an empty listener');
+    str_contains($prompts['cue'][0], ($prompts['extra']['transformer'])('Ah! A long refrain.')) &&
+    ($prompts['extra']['transformer'])('A second line!') === '' &&
+    $GLOBALS['SCRIPTLINE_LISTENER'] === '', 'the delayed cry uses past tense, one sound and an empty listener');
+check(ob_get_level() === $level + 1, 'only the claimed outcry installs a final wire guard');
+if (ob_get_level() > $level) ob_end_clean();
 
 // The live ESL reference differs only at the load-order index.
 $remapName = 'Light Fixture';
@@ -462,6 +471,36 @@ if ($first !== null && $second !== null) {
         awwwEstrusClaimCry($db, $firstRequest, $first, $queueName, $reverseProfile) === null,
         'a later cry acquiring MAIN first does not consume the previous verified count');
 }
+
+// Test the actual delivery write while the actor and original load remain current.
+require_once __DIR__ . '/../../server/lib/estrus_reaction.php';
+unset($GLOBALS['awww_estrus_cry_signal']);
+$GLOBALS['HERIKA_NAME'] = $queueName;
+$_GET['profile'] = $reverseProfile;
+$reactionScope = awwwEstrusCurrentScope($db, $secondRequest[1]);
+$liveRow = awwwEstrusNpc($db, $queueName);
+$liveView = awwwEstrusCrySnapshot($liveRow, $reactionScope, $queueName);
+$fresh = $liveView['state'];
+$fresh['active']['reaction_at'] = time();
+$fresh['active']['reaction_id'] = 'fixture-line';
+check(awwwEstrusCommit($db, $liveRow, $fresh, $reactionScope['init_id'] ?? null) === 'applied',
+    'set up an actor-verified pending reaction');
+$delivery = ['name' => $queueName, 'key' => $liveView['key'], 'ref' => $liveView['ref'],
+    'ts' => $secondRequest[1], 'scope' => $reactionScope] + $fresh['active'];
+$frame = static function (string $text, string $audio) use ($queueName, $delivery): string {
+    $check = static fn(string $line, string $spoken = '') => awwwEstrusDeliverReaction($delivery, $line, $spoken);
+    $filter = awwwEstrusReactionWire($queueName, 'Dova', $check);
+    return $filter("$queueName|ScriptQueue|$text/fear///$audio/1//abc\r\n");
+};
+check(awwwEstrusReactionCurrent($delivery) && $frame('The ground shook!', 'Cold and dark!') !== '',
+    'first translated reaction accepted');
+check($frame('No time to think!', 'Cold and dark!') === '' && $frame('Cold and dark!', '') === '',
+    'a repeated voice cannot hide behind new subtitles or switch fields');
+check($frame('Listen to that!', 'The ground shook!') === '', 'a former subtitle cannot return as the voice');
+$db->signalOnCommit = true;
+check($frame('What a flash!', '') === '' && !$db->signalOnCommit && !awwwEstrusCryIdle(),
+    'a cry starting inside the last write cancels the optional speech');
+unset($GLOBALS['awww_estrus_cry_signal']);
 
 foreach ($failures as $label) {
     fwrite(STDERR, "FAIL $label\n");

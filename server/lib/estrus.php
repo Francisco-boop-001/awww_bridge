@@ -247,6 +247,7 @@ function awwwEstrusAdvance(
     $active['at'] = $now;
     if ($kind === 'end') {
         $completed = $active;
+        unset($completed['recent_reactions']);
         $completed['ended_ts'] = $event['ts'];
         $completed['escape_started'] = $event['escape_started'] ?? null;
         $completed['history_claimed'] = !$dynamic;

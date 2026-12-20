@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/estrus.php';
+require_once __DIR__ . '/estrus_voice.php';
 
 const AWWW_ESTRUS_CRY_EVENT = 'ext_awww_estrus_cry';
 const AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS = 600;

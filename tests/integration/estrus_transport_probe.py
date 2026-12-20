@@ -124,6 +124,15 @@ class Probe:
         self.instrument("lib/core/llm_connector.class.php", "public function getConnector($currentConnectorData)\n    {",
                         r"""file_put_contents(getenv('AWWW_TRACE').'/entries', "connector\n", FILE_APPEND | LOCK_EX);
         return new class { public function __call($name, $args) { return false; } };""")
+        # Inspect native speech preparation immediately before any TTS call.
+        self.instrument("lib/chat_helper_functions.php",
+                        '$npcPronunciationApplied = $responseForSpeech !== $responseForTTS;',
+                        r"""if (isset($GLOBALS['AWWW_TEST_VOICE'])) {
+                $rows = [['source' => rtrim($responseForTTS, '!'), 'spoken' => 'An unwanted phrase']];
+                $spoken = chimApplyTtsPronunciationDictionary($responseForSpeech, $rows);
+                $GLOBALS['AWWW_TEST_VOICE'][] = [$responseForSubtitles, $spoken, $responseForContext];
+                continue;
+            }""")
         # Install the prompt capture before any worker loads the pinned dispatcher.
         main = self.site / "main.php"
         code = main.read_text()
@@ -146,8 +155,15 @@ class Probe:
             $trace = getenv('AWWW_TRACE');
             file_put_contents($trace . '/stage-cue', json_encode([$request, $gameRequest[3], $GLOBALS['HERIKA_NAME'],
                 $GLOBALS['FORCE_MAX_TOKENS'] ?? null]));
-            $text = 'No! The whole floor is shaking and the gears are still turning!';
+            $text = $GLOBALS['awww_estrus_offer']['hold'] ? 'I can still think!' :
+                'No! The whole floor is shaking and the gears are still turning!';
+            if ($GLOBALS['awww_estrus_offer']['stage'] === 's6') $text = 'Still standing!';
             $line = $TRANSFORMER_FUNCTION($text);
+            if (is_file($trace . '/repeat-stage')) {
+                if ($line !== '') throw new RuntimeException('Repeated motif reached TTS');
+                echo "X-CUSTOM-CLOSE\n";
+                return;
+            }
             if ($line !== $text || $GLOBALS['SCRIPTLINE_LISTENER'] !== '' ||
                 $TRANSFORMER_FUNCTION('A second sentence.') !== '') throw new RuntimeException('Bad reaction');
             // Simulate a slow voice provider between prompt processing and the final CHIM stream.
@@ -160,8 +176,21 @@ class Probe:
             echo $GLOBALS['HERIKA_NAME'] . "|ScriptQueue|Extra line/fear/Hawke///1/Lydia/def\r\n";
             return;
         }
-        $line = isset($TRANSFORMER_FUNCTION) ? $TRANSFORMER_FUNCTION('Ah!') : 'Ah!';
-        echo 'AWWW_CRY=' . json_encode([
+        $cry = $gameRequest[0] === 'ext_awww_estrus_cry';
+        if ($cry) {
+            if (empty($GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS']) || !empty($GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'])) {
+                throw new RuntimeException('Untrusted text could replace the cry');
+            }
+            $GLOBALS['AWWW_TEST_VOICE'] = [];
+            Translation::$response = true;
+            Translation::$sentences = ['A translated monologue.', 'More translated prose.'];
+            returnLines(['Ah! This is a long refrain that should never play.', 'Another speech.']);
+            $audio = $GLOBALS['AWWW_TEST_VOICE'];
+            $line = $audio[0][0] ?? '';
+        } else {
+            $line = isset($TRANSFORMER_FUNCTION) ? $TRANSFORMER_FUNCTION('Ah!') : 'Ah!';
+        }
+        $receipt = json_encode([
             'event' => $gameRequest[0],
             'actor' => $GLOBALS['HERIKA_NAME'],
             'data' => $gameRequest[3],
@@ -169,7 +198,17 @@ class Probe:
             'listener' => $GLOBALS['SCRIPTLINE_LISTENER'],
             'speech' => $line,
             'sharmat_fallback' => isset($GLOBALS['AWWW_FIXTURE_SHARMAT_FALLBACK']),
-        ], JSON_THROW_ON_ERROR) . "\n";
+            'audio' => $audio ?? null,
+        ], JSON_THROW_ON_ERROR);
+        if (!$cry) {
+            echo "AWWW_CRY=$receipt\n";
+            return;
+        }
+        file_put_contents(getenv('AWWW_TRACE') . '/cry-' . md5($GLOBALS['HERIKA_NAME']), $receipt);
+        $prefix = $GLOBALS['HERIKA_NAME'] . '|ScriptQueue|';
+        echo $prefix . "$line/fear/Hawke///1/Lydia/abc\r\n";
+        echo $prefix . "Another speech/fear/Hawke///1/Lydia/def\r\n";
+        echo "X-CUSTOM-CLOSE\n";
         return;
     }""")
         run("mount", "--bind", self.site, DOCUMENT_ROOT / "HerikaServer")
@@ -709,6 +748,10 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         scene = "Estrus_Tentacle02_S43"
         self.set_session(False, TOKEN)
         assert self.send(1400, "legacy", "3.5.1", event="init")[0] == 200
+        # CHIM seeds these at startup. Do not time a cold PostgreSQL plan for
+        # the spawn catalog against the five-second speech delivery deadline.
+        self.sql("ANALYZE public.quest_assets, public.quest_asset_packs, "
+                 "public.quest_asset_groups, public.quest_asset_group_members")
         self.sql("""
             INSERT INTO public.general_settings (id,value)
             VALUES ('awww_bridge_estrus_enabled','true')
@@ -738,17 +781,31 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             request = Request(f"http://127.0.0.1:8081/HerikaServer/stream.php?{query}",
                               headers={"X-CHIM-Playthrough": "legacy"})
             proof_line = re.escape(name.encode()) + rb"\|command\|ExtCmdAwwwEstrusListener_Proof@([a-f0-9]{32})\r\n"
+            receipt = self.trace / ("cry-" + md5(name.encode()).hexdigest())
+            receipt.unlink(missing_ok=True)
+            frames = []
             with urlopen(request, timeout=25) as response:
                 assert response.code == 200
                 while line := response.readline():
                     if match := re.fullmatch(proof_line, line):
                         assert answer is not None, "unexpected actor proof request"
                         assert self.send(1401, "legacy", answer(match[1].decode())) == (200, CLOSE)
-                    elif line.strip() == CLOSE:
-                        return None
+                    elif line.startswith(name.encode() + b"|rolecommand|RefreshNPCVoice@"):
+                        # The stock voice refresh is sent before the plugin owns speech delivery.
+                        continue
                     elif line.startswith(b"AWWW_CRY="):
                         return json.loads(line.removeprefix(b"AWWW_CRY="))
-            raise AssertionError("Missing outcry fixture receipt")
+                    elif line.strip() and line.strip() != CLOSE:
+                        frames.append(line.strip().decode())
+            if not receipt.exists():
+                assert frames == [], frames
+                return None
+            result = json.loads(receipt.read_text())
+            sound = result["speech"]
+            assert re.fullmatch("[A-Za-z]{2,6}!", sound) and sound in result["cue"], result
+            assert result["audio"] == [[sound, sound, sound]], "one matching TTS, subtitle and history entry"
+            assert frames == [f"{name}|ScriptQueue|{sound}/fear////1/explicit_disable_rechat/abc"], frames
+            return result
 
         sample("start", 1, set="Tentacle02")
         sample("sample", 2, scene=scene, count=1)
@@ -761,7 +818,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert result and result["event"] == "ext_awww_estrus_cry" and not result["sharmat_fallback"], result
         assert result["actor"] == actor and "tentacles" in result["cue"]
         assert "no addressee" in result["cue"] and "Hawke" not in result["cue"] + result["data"]
-        assert result["listener"] == "" and result["speech"] == "Ah!", "clear even a model-supplied player listener"
+        assert result["listener"] == "" and result["speech"], "clear even a model-supplied player listener"
         assert trigger() is None, "duplicate ShARMAT callback must not generate a second outcry"
         delayed_duplicate = first_stamp + 33_000_000
         self.stamp += 2_000_000_000
@@ -852,6 +909,9 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert forced_limit is None, "the JSON envelope and reasoning need each connector's own output budget"
         assert responder == actor and "tentacles" in request and "no addressee" in request
         assert "Hawke" not in request + data and "suggestion@" not in request + data
+        assert "defiance" in request and "refrains" in request
+        assert self.sql(f"""SELECT jsonb_array_length(plugin_extended_data->'awww_estrus'->'active'->'recent_reactions')
+                         FROM public.core_npc_master WHERE npc_name='{actor}'""") == "1"
         cue.unlink()
         assert stage(2, scene) == []
         observe("sample", 3, scene="Estrus_Tentacle02_S46", count=0)
@@ -860,6 +920,17 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert stage(4, "Estrus_Tentacle02_S5") == [] and not cue.exists(), "cooldown survives a new stage"
 
         # Advance the private clock for the previous reaction, leaving the current phase fresh.
+        self.sql(f"""UPDATE public.core_npc_master SET plugin_extended_data =
+            jsonb_set(plugin_extended_data, '{{awww_estrus,active,reaction_at}}', '1')
+            WHERE npc_name='{actor}'""")
+        repeat = self.trace / "repeat-stage"
+        repeat.touch()
+        try:
+            assert stage(4, "Estrus_Tentacle02_S5") == [] and cue.exists(), "the previous phrase cannot play again"
+            assert "alarm" in cue.read_text()
+        finally:
+            repeat.unlink()
+        cue.unlink()
         self.sql(f"""UPDATE public.core_npc_master SET plugin_extended_data =
             jsonb_set(plugin_extended_data, '{{awww_estrus,active,reaction_at}}', '1')
             WHERE npc_name='{actor}'""")
@@ -883,6 +954,8 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert trigger(stage6) is None and stage(5, stage6) == []
         assert self.sql(f"""SELECT plugin_extended_data->'awww_estrus'->'completed'->>'cry_count'
                             FROM public.core_npc_master WHERE npc_name='{actor}'""") == "1"
+        assert self.sql(f"""SELECT plugin_extended_data->'awww_estrus'->'completed' ? 'recent_reactions'
+                            FROM public.core_npc_master WHERE npc_name='{actor}'""") == "f"
         cue.unlink()
         assert self.send(1401, "legacy", ff_packet("start", "75-2", seq=1, set="Machine01")) == (200, CLOSE)
         assert self.send(1401, "legacy", ff_packet("sample", "75-2", seq=2, scene=machine, count=0)) == (200, CLOSE)
@@ -903,8 +976,8 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert stage(3, new_pose, **ff_turn) == [] and not cue.exists()
         assert stage(3, new_pose, mode="hold", **ff_turn,
                      answer=lambda token: ff_packet("proof", "75-2", challenge=token)) == [
-                         f"{ff}|ScriptQueue|{expected_line}"]
-        assert "going on for a while" in cue.read_text()
+                         f"{ff}|ScriptQueue|I can still think!/fear////1/explicit_disable_rechat/abc"]
+        assert "going on for a while" in cue.read_text() and "concentration" in cue.read_text()
         assert stage(3, new_pose, mode="hold", **ff_turn) == []
         # An accepted native callback can arrive without its matching count packet.
         # Even once that request times out, an interrupted stage must remain cancelled.
@@ -1020,13 +1093,24 @@ echo chimRenderPromptInjections('character_bottom', [
         return run("php", program, name, token, str(self.stamp + 1), text=True, capture_output=True).stdout.strip()
 
     def stop(self):
-        if self.server is not None and self.server.poll() is None:
-            os.killpg(self.server.pid, signal.SIGTERM)
-            self.server.wait(timeout=10)
-        if self.bound:
-            run("umount", DOCUMENT_ROOT / "HerikaServer")
-        if (self.database / "postmaster.pid").exists():
-            self.pg_ctl("-m", "fast", "-w", "stop")
+        try:
+            if self.server is not None and self.server.poll() is None:
+                os.killpg(self.server.pid, signal.SIGTERM)
+                self.server.wait(timeout=10)
+            # A PHP worker can release its working directory just after the parent exits.
+            deadline = time.monotonic() + 2
+            while self.bound:
+                try:
+                    run("umount", DOCUMENT_ROOT / "HerikaServer", stderr=subprocess.PIPE,
+                        text=True, env=dict(os.environ, LC_ALL="C"))
+                    self.bound = False
+                except subprocess.CalledProcessError as error:
+                    if "target is busy" not in error.stderr or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(.05)
+        finally:
+            if (self.database / "postmaster.pid").exists():
+                self.pg_ctl("-m", "fast", "-w", "stop")
 
 
 def main():

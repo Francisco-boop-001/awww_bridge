@@ -1,0 +1,131 @@
+<?php
+declare(strict_types=1);
+
+// These are acting directions, never scripted dialogue. Keep the physical facts in awwwEstrusPhase.
+function awwwEstrusReactionDirection(string $stage, bool $hold): string
+{
+    $phase = awwwEstrusBaseStage($stage);
+    if ($hold && $phase === 's4') {
+        return 'Let the initial resistance turn into a moment of concentration. Try to steady yourself.';
+    }
+    if ($hold && $phase === 's6') {
+        return 'Let fatigue show in a broken thought, without repeating an earlier plea.';
+    }
+    return match ($phase) {
+        's1' => 'Let sudden surprise interrupt a thought.',
+        's2' => 'Show the frustration of discovering how little you can move.',
+        's3' => 'Let a flash of indignation or vulnerability come through.',
+        's4' => 'Channel the strain into a flicker of defiance.',
+        's5' => 'Let a moment of alarm break through your composure.',
+        's6' => 'Draw on a private source of courage as your strength wears thin.',
+        's7' => 'Convey how hard it is to hold on to a coherent thought.',
+        's9' => 'Let the exhaustion register in a quiet, unfinished thought.',
+        'e1', 'e4', 'e6', 'e8' => 'Let a sudden chance to escape sharpen your resolve.',
+        'e11', 'e41', 'e61', 'e81' => 'Let the first instant of freedom bring relief or disbelief.',
+        default => '',
+    };
+}
+
+// Only fingerprints of words from the last three accepted lines in this encounter.
+// Never paste generated dialogue back into the cue or the completed memory.
+function awwwEstrusReactionSignature(#[SensitiveParameter] string $text): array
+{
+    preg_match_all('/[\p{L}\p{N}]+/u', mb_strtolower($text, 'UTF-8'), $matches);
+    return array_map(static fn(string $word): string => substr(hash('sha256', $word), 0, 16),
+        array_slice($matches[0], 0, 36));
+}
+
+// Keep subtitle and alternate voice together so both expire after three lines.
+function awwwEstrusRecentSignatures(array $active): array
+{
+    $recent = array_slice($active['recent_reactions'] ?? [], -3);
+    return array_merge(...$recent);
+}
+
+function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent): bool
+{
+    $words = awwwEstrusReactionSignature($text);
+    if (!$words) {
+        return true;
+    }
+    $content = static function (array $tokens): array {
+        $common = awwwEstrusReactionSignature('the a an it is was are this that my I am and to of in on me for no not again');
+        return array_unique(array_diff($tokens, $common));
+    };
+    $current = $content($words);
+    foreach ($recent as $past) {
+        if ($past === $words) {
+            return true;
+        }
+        $other = $content($past);
+        $shared = count(array_intersect($current, $other));
+        if ($shared >= 2 && 2 * $shared >= min(count($current), count($other))) {
+            return true;
+        }
+        // Also catch a borrowed run of four words within a longer, otherwise different sentence.
+        $previous = implode(' ', $past);
+        for ($i = 3; $i < count($words); ++$i) {
+            if (str_contains($previous, implode(' ', array_slice($words, $i - 3, 4)))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Pick one short vocalization per verified count. A different encounter can start
+// at a different point and traverse the eight sounds in a different order.
+function awwwEstrusCrySound(array $prepared): string
+{
+    $sounds = ['Ah!', 'Ngh!', 'Oh!', 'Hah!', 'Ugh!', 'Hnn!', 'Gah!', 'Huh!'];
+    $seed = crc32($prepared['key'][2]);
+    $step = 1 + 2 * (($seed >> 3) % 4);
+    return $sounds[($seed + ($prepared['count'] - 1) * $step) % count($sounds)];
+}
+
+// CHIM may supply a new listener or rechat target after text transformation.
+// Authorize one complete native frame, including any alternate speech text.
+function awwwEstrusSpeechWire(string $name, Closure $accept): Closure
+{
+    return static function (string $chunk, int $flags = 0) use ($name, $accept): string {
+        static $sent = false, $partial = '', $discard = false;
+        $result = '';
+        $prefix = $name . '|ScriptQueue|';
+        foreach (preg_split('/(?<=\n)/', $chunk, -1, PREG_SPLIT_NO_EMPTY) as $part) {
+            $complete = str_ends_with($part, "\n");
+            if ($discard || strlen($partial) + strlen($part) > 4096) {
+                $partial = '';
+                $discard = !$complete;
+                continue;
+            }
+            $partial .= $part;
+            if (!$complete) {
+                continue;
+            }
+            $line = $partial;
+            $partial = '';
+            if (trim($line) === '' || trim($line) === 'X-CUSTOM-CLOSE') {
+                $result .= $line;
+                continue;
+            }
+            if ($sent || !str_starts_with($line, $prefix)) {
+                continue;
+            }
+            $sent = true;
+            $fields = explode('/', rtrim(substr($line, strlen($prefix)), "\r\n"));
+            if (count($fields) !== 8 || !$accept($fields[0], $fields[4])) {
+                continue;
+            }
+            $fields[2] = '';
+            $fields[6] = 'explicit_disable_rechat';
+            $result .= $prefix . implode('/', $fields) . "\r\n";
+        }
+        return $result;
+    };
+}
+
+function awwwEstrusCryWire(string $name, string $sound): Closure
+{
+    return awwwEstrusSpeechWire($name, static fn(string $text, string $phonetic): bool =>
+        $text === $sound && ($phonetic === '' || $phonetic === $sound));
+}

@@ -63,3 +63,19 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - The actor and count checks still apply at delivery. A line may trail one forward step for ten seconds within its twenty-second lifetime. A recent sample can keep the single hold offer eligible through a pause. The cry prompt and claim path are unchanged.
 - Passed 350 PHP checks, 50 PostgreSQL checks, 31 settings checks, all three Papyrus contracts and three ESP and packaging tests. The extracted server passed the network-isolated CHIM probe. A cry finished during a pending reaction, a normal turn suppressed a late line, and a cry waiting on an unrelated turn survived close exactly once.
 - All 17 server files match across the web archive, standalone package and source. Game runtime files match dev.17. The live setup was read-only. No real model, voice, installation or gameplay test was run for this candidate.
+
+# Awww! dev.19 — dialogue variation and one short cry
+
+- [x] Confirm dev.18 and the CHIM hook order, including what reaches speech synthesis and the game.
+- [x] Reproduce repeated language, a multi-part cry and missing stage direction with failing tests.
+- [x] Vary stage and hold directions, avoid recent wording locally and enforce a single brief unaddressed cry.
+- [x] Preserve identity checks, cooldown, lock order, outcry priority, and the game-side payload. Build and test extracted dev.19.
+- [x] Review independently, address confirmed issues, rerun verification and record the remaining runtime checks.
+
+## Dev.19 review
+
+- Reproduced missing phase direction, repeated speech and an oversized multipart cry. Added stage and hold directions, limited repeat detection to the last three accepted lines per encounter, and enforced one brief unaddressed sound for an eligible confirmed cry.
+- Independent adversarial review found three defects. Fixed pronunciation and raw dialogue leaking past the cry transform, duplicate audio under changed subtitles, and a late cry or expired reaction during the final database update. The reviewer independently rechecked the fixes and package, then cleared the test-only changes as well.
+- Passed 391 PHP checks, 56 PostgreSQL checks, 31 settings checks, three ESP and package tests, all three Papyrus contracts, and the focused and full isolated CHIM transport runs with the extracted package. The focused run uncovered a cold stock NPC catalog query and a transient worker teardown race. Collecting statistics in the disposable fixture reduced that query from 7324 ms to 0.961 ms. Kept the original five-second delivery deadline and verified cleanup failure paths.
+- Reviewed server package SHA-256 7d1feffddf775efe63d943809dfd1e689603b39b471d51a9a389ed7ab0731386. All 18 server files match the package and catalog. The five game runtime files match dev.18.
+- A last-moment cancellation can leave a suppressed line among the three recent fingerprints until displaced or the encounter ends. Eight sounds can cycle. Tests used synthetic speech with a populated database. Live cold-start latency, model wording, voice playback and gameplay remain unverified. No installation or publication.

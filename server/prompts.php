@@ -11,9 +11,11 @@ if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
     $source = awwwEstrusSource($offer['set']);
     $phase = awwwEstrusPhase($offer['set'], $offer['stage'], true, true);
     $timing = $offer['hold'] ? 'This has been going on for a while. ' : '';
+    $direction = awwwEstrusReactionDirection($offer['stage'], $offer['hold']);
     $GLOBALS['PROMPTS'][$gameRequest[0]] = [
         'cue' => [
-            "The cause is {$source}. {$phase} {$timing}React aloud in your own voice and personality. " .
+            "The cause is {$source}. {$phase} {$timing}{$direction} React aloud in your own voice and personality. " .
+            "Find fresh words and rhythm. Avoid repeating earlier openings, imagery, prayers or refrains. " .
             "Give one brief spontaneous reaction, up to two short sentences and 18 words total. " .
             "It has no addressee. No names, second person, requests, replies, narration or actions. " .
             "Do not assume anyone caused this or is present. Do not describe or imitate a climax. " .
@@ -25,7 +27,7 @@ if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
                 static $used = false;
                 $GLOBALS['SCRIPTLINE_LISTENER'] = '';
                 if ($used || !awwwEstrusReactionText($line, (string) ($GLOBALS['PLAYER_NAME'] ?? '')) ||
-                    !awwwEstrusReactionCurrent($offer)) {
+                    awwwEstrusRepeated($line, $offer['recent']) || !awwwEstrusReactionCurrent($offer)) {
                     return '';
                 }
                 $used = true;
@@ -42,18 +44,29 @@ if (($gameRequest[0] ?? null) !== 'ext_awww_estrus_cry' || !is_string($source)) 
 $opening = !empty($GLOBALS['awww_estrus_cry_ended'])
     ? "Your encounter with {$source} has ended. This is a brief involuntary reaction to what just happened. "
     : "You are caught by {$source}, the cause of your involuntary climax. ";
+$sound = awwwEstrusCrySound($GLOBALS['awww_estrus_cry_event']);
+// A wordless cry needs no narration or translation. Either can replace the
+// transformer's result in returnLines(). These switches are request-local.
+$GLOBALS['INLINE_NARRATION_MODE'] = 'disabled';
+$GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'] = false;
+$GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] = true;
 $GLOBALS['PROMPTS'][$gameRequest[0]] = [
     'cue' => [
-        $opening .
-        "Let out one brief cry aloud into the air. The cry has no addressee. Anyone nearby may overhear it. " .
-        "Give only the audible cry.",
+        $opening . "Make one short wordless cry into the air. It has no addressee. " .
+        "The entire spoken message must be “{$sound}” with no dialogue, names, action or follow-up.",
     ],
     'extra' => [
-        'force_tokens_max' => 64,
-        'transformer' => static function (string $line): string {
-            // An ambient outcry has no listener in CHIM's speech record.
+        'transformer' => static function (string $line) use ($sound): string {
+            static $used = false;
             $GLOBALS['SCRIPTLINE_LISTENER'] = '';
-            return $line;
+            if (class_exists('Translation', false)) {
+                Translation::$response = false;
+            }
+            if ($used || trim($line) === '') {
+                return '';
+            }
+            $used = true;
+            return $sound;
         },
     ],
 ];

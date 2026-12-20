@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current local candidate is 0.1.0-dev.14.
+The current local candidate is [0.1.0-dev.19](#speech-variation-in-010-dev19). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -141,6 +141,17 @@ The native request carries an Awww! suggestion marker. [CHIM's client](https://g
 - Game-only ZIP — `494479964af42f015120206aecf110f08771c0651d75fef425ab9ffd60eee768`
 - CHIM package — `041b649284e058e3705a01d2bd0e343cc2441bfbf00d2ed4befa38ed4c990d25`
 - CHIM catalog archive — `5be35f72c53cb141936071291b54887f366c20f90addc440dad58690f5eaccf9`
+
+## Speech variation in 0.1.0-dev.19
+
+This server-only update works with the dev.17 or dev.18 listener. Keep the game and server switches enabled for a disposable test.
+
+1. Start a fresh encounter with a single companion. Set spontaneous reaction chance to 100% and a short cooldown just for the test. Listen for surprise and then frustration as the situation changes. A prolonged stage should sound different from its entry. Repeating a pose is still part of that phase.
+2. Verify that a repeated line or recycled refrain stays silent and a fresh idea is eligible on a later opportunity. The wording check uses the last three accepted stage lines within that encounter. A new capture starts fresh. An opportunity spent on a suppressed repeat does not start a new model request.
+3. With the ShARMAT setting enabled, check several separately confirmed cries. Expect one short wordless sound each, no added sentence, no listener and no rechat. The set of eight sounds can repeat on a long encounter. An unconfirmed or duplicate callback still stays silent.
+4. Repeat during another dialogue turn and during a pending stage response. Check that the cry survives, the optional reaction yields, and ordinary conversation, translation and narration still work afterward. Restore the original chance and cooldown.
+
+Use the [dev.18 timing checks](#stage-reaction-delivery-in-010-dev18) as well. ScriptQueue delivery and speech preparation can be tested offline. Actual voice quality and playback require a game test.
 
 ## Stage reaction delivery in 0.1.0-dev.18
 

@@ -7,8 +7,8 @@ if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
     // Do not hold up a cry through model retries or voice synthesis. CHIM skips
     // its normal lock for this route, so try MAIN again only at delivery.
     if (is_array($offer) && awwwEstrusReactionCurrent($offer) && SemaphoreManager::release('MAIN')) {
-        $current = static fn(): bool => SemaphoreWait('MAIN', 0, 1, static fn(): bool => false) &&
-            awwwEstrusReactionCurrent($offer);
+        $current = static fn(string $line, string $spoken): bool => SemaphoreWait('MAIN', 0, 1, static fn(): bool => false) &&
+            awwwEstrusDeliverReaction($offer, $line, $spoken);
         $wire = awwwEstrusReactionWire($offer['name'], (string) ($GLOBALS['PLAYER_NAME'] ?? ''), $current);
         if (ob_start($wire, 1)) {
             $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;
@@ -29,7 +29,9 @@ try {
     if (is_array($prepared) && awwwEstrusEnabled() && chimInteractionAllowed() &&
         (!function_exists('_getNsfwSetting') || _getNsfwSetting('NSFW_SCENE_SPEAK_ON_ORGASM', true))) {
         $cry = awwwEstrusClaimCry($GLOBALS['db'], $gameRequest, $prepared, $GLOBALS['HERIKA_NAME'] ?? null, $_GET['profile'] ?? null);
-        if (is_string($cry['source'] ?? null)) {
+        if (is_string($cry['source'] ?? null) &&
+            ob_start(awwwEstrusCryWire($prepared['name'], awwwEstrusCrySound($prepared)), 1)) {
+            $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;
             $GLOBALS['awww_estrus_cry_source'] = $cry['source'];
             $GLOBALS['awww_estrus_cry_ended'] = $cry['ended'];
             $gameRequest[3] = 'An involuntary cry rings out.';

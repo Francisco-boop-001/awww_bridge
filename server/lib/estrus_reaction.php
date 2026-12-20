@@ -86,7 +86,7 @@ function awwwEstrusReactionView(object $db, array $offer, bool $sending = false)
         return null;
     }
     if ($sending) {
-        return awwwEstrusReactionTimely($active, $offer, time()) ? $view : null;
+        return awwwEstrusReactionTimely($active, $offer, time()) ? $view + ['npc' => $npc] : null;
     }
     if ($active['seq'] !== $offer['seq'] || $active['stage'] !== $offer['stage'] || $active['gamets'] > $offer['gamets']) {
         return null;
@@ -143,6 +143,7 @@ function awwwEstrusPrepareReaction(object $db, array $request, array $offer): ?a
     if (awwwEstrusCommit($db, $view['npc'], $state, $scope['init_id'] ?? null) !== 'applied' || !$speak) {
         return null;
     }
+    $offer['recent'] = awwwEstrusRecentSignatures($view['encounter']);
     return $offer;
 }
 
@@ -164,32 +165,44 @@ function awwwEstrusReactionText(string $text, string $player): bool
         preg_match('/[\r\n|\/]|\b(?:you|your|yours|yourself|help me|save me|dragonborn)\b/iu', $text) === 0;
 }
 
-// CHIM can select an open-rechat target *after* the prompt transformer.
-// Restrict only this request's final ScriptQueue frame, immediately before delivery.
+// Reserve the wording only when the final speech frame wins MAIN. A concurrent
+// count, replacement, or changed encounter wins over this optional line.
+function awwwEstrusDeliverReaction(array $offer, string $line, string $spoken): bool
+{
+    try {
+        if (($GLOBALS['HERIKA_NAME'] ?? null) !== $offer['name']) {
+            return false;
+        }
+        $db = $GLOBALS['db'];
+        $view = awwwEstrusReactionView($db, $offer, true);
+        if ($view === null) {
+            return false;
+        }
+        $state = $view['state'];
+        $recent = awwwEstrusRecentSignatures($state['active']);
+        $signatures = [];
+        foreach (array_unique([$line, $spoken]) as $text) {
+            if ($text === '') {
+                continue;
+            }
+            if (awwwEstrusRepeated($text, $recent)) {
+                return false;
+            }
+            $signatures[] = awwwEstrusReactionSignature($text);
+        }
+        $state['active']['recent_reactions'][] = $signatures;
+        $state['active']['recent_reactions'] = array_slice($state['active']['recent_reactions'], -3);
+        // The write can block. A new cry, deadline or actor change must still win.
+        return awwwEstrusCommit($db, $view['npc'], $state, $offer['scope']['init_id'] ?? null) === 'applied' &&
+            awwwEstrusReactionCurrent($offer) && awwwEstrusCryIdle();
+    } catch (Throwable) {
+        return false;
+    }
+}
+
 function awwwEstrusReactionWire(string $name, string $player, Closure $current): Closure
 {
-    return static function (string $chunk) use ($name, $player, $current): string {
-        static $sent = false;
-        $result = '';
-        foreach (preg_split('/(?<=\n)/', $chunk) as $line) {
-            if (trim($line) === '' || trim($line) === 'X-CUSTOM-CLOSE') {
-                $result .= $line;
-                continue;
-            }
-            $prefix = $name . '|ScriptQueue|';
-            if ($sent || !str_starts_with($line, $prefix)) {
-                continue;
-            }
-            $sent = true;
-            $fields = explode('/', rtrim(substr($line, strlen($prefix)), "\r\n"));
-            if (count($fields) !== 8 || !awwwEstrusReactionText($fields[0], $player) ||
-                ($fields[4] !== '' && !awwwEstrusReactionText($fields[4], $player)) || !$current()) {
-                continue;
-            }
-            $fields[2] = '';
-            $fields[6] = 'explicit_disable_rechat';
-            $result .= $prefix . implode('/', $fields) . "\r\n";
-        }
-        return $result;
-    };
+    return awwwEstrusSpeechWire($name, static fn(string $line, string $phonetic): bool =>
+        awwwEstrusReactionText($line, $player) && ($phonetic === '' || awwwEstrusReactionText($phonetic, $player)) &&
+        $current($line, $phonetic));
 }
