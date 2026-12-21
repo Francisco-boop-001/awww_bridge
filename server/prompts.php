@@ -49,20 +49,21 @@ $opening = !empty($GLOBALS['awww_estrus_cry_ended'])
     : "You are caught by {$source}, the cause of your involuntary climax. ";
 $prepared = $GLOBALS['awww_estrus_cry_event'];
 unset($GLOBALS['awww_estrus_cry_sound']);
-// A wordless cry needs no narration or translation. Either can replace the
-// transformer's result in returnLines(). These switches are request-local.
+// Keep narration and translation from replacing the approved line in returnLines().
 $GLOBALS['INLINE_NARRATION_MODE'] = 'disabled';
 $GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'] = false;
 $GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] = true;
 $GLOBALS['PROMPTS'][$gameRequest[0]] = [
     'cue' => [
-        $opening . "Make one short wordless cry into the air. It has no addressee. " .
-        "Let your personality shape one breath, from a restrained Hnn to a startled Aah. " .
-        "Choose your own brief nonverbal sound. No dialogue, names, action or follow-up.",
+        $opening . "Let out one unexpected cry of ecstasy into the air. It has no addressee. " .
+        "Use a few words of your own, at most eight in one breath. " .
+        "Let your personality shape the delivery, from restrained to startled. " .
+        "No names, second person, requests, narration, actions or follow-up.",
     ],
     'extra' => [
         'transformer' => static function (string $line) use ($prepared): string {
             static $used = false;
+            $listener = $GLOBALS['SCRIPTLINE_LISTENER'] ?? '';
             $GLOBALS['SCRIPTLINE_LISTENER'] = '';
             if (class_exists('Translation', false)) {
                 Translation::$response = false;
@@ -71,7 +72,11 @@ $GLOBALS['PROMPTS'][$gameRequest[0]] = [
                 return '';
             }
             $used = true;
-            return $GLOBALS['awww_estrus_cry_sound'] = awwwEstrusCrySound($prepared, $line);
+            $line = trim($line);
+            $player = trim((string) ($GLOBALS['PLAYER_NAME'] ?? ''));
+            $names = [$player, explode(' ', $player, 2)[0], $prepared['name'] ?? '', $listener];
+            return $GLOBALS['awww_estrus_cry_sound'] = awwwEstrusCryWords($line, $names)
+                ? $line : awwwEstrusCrySound($prepared, $line);
         },
     ],
 ];

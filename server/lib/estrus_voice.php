@@ -73,8 +73,27 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent): 
     return false;
 }
 
-// Keep the model's acting choice within a tiny phonetic alphabet. Spoken
-// dialogue, names, commands and prose never become the fallback voice.
+// An outcry may be a single word. Keep the speaker's wording in one short
+// utterance, without importing a listener, a stage direction or another line.
+function awwwEstrusCryWords(string $line, array $names): bool
+{
+    if (strlen($line) > 180 ||
+        preg_match("/\A[¡¿]?\p{L}(?:[\p{L}\p{M} '’…,–—-]|\.\.\.)*[.!?…]*\z/u", $line) !== 1 ||
+        preg_match_all("/\p{L}[\p{L}\p{M}]*(?:['’][\p{L}\p{M}]+)*/u", $line) > 8 ||
+        preg_match('/\b(?:you|your|yours|yourself|yourselves|thee|thou|thy|dragonborn|dovahkiin|dova|help me|save me|cry of ecstasy)\b/iu', $line) ||
+        awwwEstrusVocalization($line)) {
+        return false;
+    }
+    foreach ($names as $name) {
+        if (is_string($name) && $name !== '' &&
+            preg_match('/(?<!\p{L})' . preg_quote($name, '/') . '(?!\p{L})/iu', $line)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// For unusable speech, keep only a safe vocal sound as a fallback.
 function awwwEstrusVocalization(string $text): bool
 {
     $beat = '(?:a{1,3}h{1,3}|ha{1,3}h?|h{1,2}n{1,3}h?|n{1,3}g?h{1,2}|o{1,3}h{1,3}|u{1,3}gh|uhh|ga{1,3}h|huh|mm+h?)';

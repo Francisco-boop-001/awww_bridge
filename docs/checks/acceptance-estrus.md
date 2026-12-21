@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current local candidate is [0.1.0-dev.20](#speech-delivery-in-010-dev20). Earlier sections record the checks for each build.
+The current build is [0.1.0-dev.21](#spoken-outcries-in-010-dev21). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -174,3 +174,13 @@ Install both dev.20 components between scenes. Keep the previous package and a d
 4. Turn reaction chance to zero and verify a confirmed cry still works. Mute ShARMAT speech and verify counts continue without cries. Check an ordinary OStim scene retains its cooldown. Restore the prior settings.
 
 The offline replay substitutes generation and voice, reuses observed count intervals, and simulates the cooldown rewrite. It cannot establish provider throughput, in-game timing or audible speech.
+
+## Spoken outcries in 0.1.0-dev.21
+
+When upgrading from dev.20 via the web interface, keep the existing game bridge and update the server between encounters. Use a disposable save. Repeat the [dev.20 timing and identity checks](#speech-delivery-in-010-dev20) with the following speech checks.
+
+1. Verify that a short spoken exclamation can reach the voice and subtitle unchanged. Check that the companion speaks into the air and that no automatic reply starts.
+2. Let an unrelated dialogue turn hold a verified cry until the scene closes. Check for one brief response with the correct cause and no second line. A repeated callback must stay silent.
+3. Compare a regular stage comment and an ordinary OStim interaction. The eight-word limit applies only to the Awww! outcry.
+
+The isolated replay checks the text sent for synthesis, subtitles and history. Actual delivery, voice inflection and timing need a gameplay check.

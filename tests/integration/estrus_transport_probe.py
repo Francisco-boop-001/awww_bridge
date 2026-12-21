@@ -186,7 +186,9 @@ class Probe:
             $GLOBALS['AWWW_TEST_VOICE'] = [];
             Translation::$response = true;
             Translation::$sentences = ['A translated monologue.', 'More translated prose.'];
-            returnLines(['Ah! This is a long refrain that should never play.', 'Another speech.']);
+            $spokenCry = getenv('AWWW_TRACE') . '/spoken-cry';
+            $input = is_file($spokenCry) ? file_get_contents($spokenCry) : 'Ah! This is a long refrain that should never play.';
+            returnLines([$input, 'Another speech.']);
             $audio = $GLOBALS['AWWW_TEST_VOICE'];
             $line = $audio[0][0] ?? '';
         } else {
@@ -780,6 +782,8 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                                       encounter_id="74-1", seq=seq) | facts, separators=(",", ":"))
             assert self.send(1401, "legacy", payload) == (200, CLOSE)
 
+        spoken_cry = self.trace / "spoken-cry"
+
         def trigger(scene_id=scene, event="ext_nsfw_npc_orgasm", *, name=actor, stamp=None, answer=None):
             if stamp is None:
                 self.stamp += 1
@@ -814,7 +818,11 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 return None
             result = json.loads(receipt.read_text())
             sound = result["speech"]
-            assert re.fullmatch("[A-Za-z]{2,7}, [a-z]{2,7}!", sound) and "personality" in result["cue"], result
+            assert "personality" in result["cue"], result
+            if spoken_cry.exists():
+                assert sound == spoken_cry.read_text(), "a valid spoken outcry was replaced or lost"
+            else:
+                assert re.fullmatch("[A-Za-z]{2,7}, [a-z]{2,7}!", sound), result
             assert result["audio"] == [[sound, sound, sound]], "one matching TTS, subtitle and history entry"
             assert frames == [f"{name}|ScriptQueue|{sound}/fear////1/explicit_disable_rechat/abc"], frames
             return result
@@ -828,7 +836,9 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         first_stamp = self.stamp + 1
         cooldown = self.trace / "cooldown"
         cooldown.touch()
+        spoken_cry.write_text("By the Nine!")
         result = trigger()
+        spoken_cry.unlink()
         assert (self.trace / "rewritten").is_file(), "must exercise real preprocessing order"
         assert result and result["event"] == "ext_awww_estrus_cry" and not result["sharmat_fallback"], result
         assert result["actor"] == actor and "tentacles" in result["cue"]
@@ -1073,6 +1083,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 try:
                     assert owner.stdout.readline().strip() == b"held"
                     before = self.entries().count("main")
+                    spoken_cry.write_text("That took me by surprise!")
                     queued = executor.submit(trigger)
                     until = time.monotonic() + 5
                     while self.entries().count("main") == before and time.monotonic() < until:
@@ -1082,6 +1093,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 finally:
                     owner.stdin.close()
             after_close = queued.result(timeout=5)
+            spoken_cry.unlink()
             assert after_close and after_close["event"] == "ext_awww_estrus_cry"
             assert after_close["listener"] == "" and trigger() is None
         print("PASS connector budget, adjacent phase grace, busy delivery, cry preemption and queued close", flush=True)

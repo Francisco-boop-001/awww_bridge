@@ -102,3 +102,15 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 | `AwwwCHIMBridge-0.1.0-dev.20-game-only.zip` | `cbc8169a1388fc466caca5c76ecca5fb368e23737f094684c43ca450edca350d` |
 | `AwwwCHIMBridge-0.1.0-dev.20.zip` | `9c6842c6dcb850f5e8522533f92187a0a42f1d982c7f01cd8d8187ff8273ad61` |
 | `awww_bridge-0.1.0-dev.20.dwpkg` | `24ea8a9f9b805ea02617701c23508a3d50fc2c1bdf7c780035a04eb5aebfae99` |
+
+## Awww! spoken outcries after dev.20
+
+- [x] Compare stage and outcry prompts and reproduce the loss of valid short words through the real transformer and speech frame.
+- [x] Allow one short spoken exclamation from restrained to startled. Keep the verified cause, no addressee, one line and rechat suppression.
+- [x] Verify the real CHIM transport offline, check both active and queued reactions and record limits.
+
+### Spoken outcry review
+
+- The original filter replaced all four short spoken examples. The revised cue requests the character's own words, from restrained to startled. The transformer keeps a single unaddressed exclamation of up to eight words. Unusable text still has a short vocal fallback.
+- The full offline CHIM probe passed with immediate and delayed spoken lines. The final name check distinguishes a player's first name from letters inside other words. Rechecked the speech path after that change with the isolated CHIM fixture, including one speech frame per verified count and no automatic rechat.
+- Passed 441 PHP checks, 17 file lint checks, 63 PostgreSQL checks, 31 settings checks, three ESP and packaging tests and three Papyrus contracts. Standalone checks needed the usual CHIM initialization and settings rows plus a valid private socket path. No live server, model or voice provider was used. No release or installation.

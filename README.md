@@ -1,11 +1,13 @@
 # Awww! to CHIM
 
-## Estrus speech in 0.1.0-dev.20
+## Estrus speech in 0.1.0-dev.21
 
-Update **both** the server extension and the Awww! Skyrim bridge between encounters. If you update the server through CHIM, replace the old bridge in MO2 with the game-only ZIP. For automatic game plugin sync use the complete ZIP instead. Keep a single Awww! bridge enabled. No separate Estrus patch or change to ShARMAT is required.
+**Upgrading from dev.20 through CHIM?** Keep the dev.20 Skyrim bridge in MO2. Between encounters, open **Server Plugins**, select **Refresh Plugins**, find **awww_bridge** and choose **Update Live**. Confirm the latest release is **0.1.0-dev.21** before selecting **Update Plugin**.
+
+For a new installation or a bridge older than dev.20, pair the CHIM web installer with the game-only ZIP in MO2. If you use Automatic Game Plugin Sync, use the complete ZIP as your single installation source. Keep a single Awww! bridge enabled. No separate Estrus patch or change to ShARMAT is required.
 
 - Awww! recognizes an original Estrus cry callback even if ShARMAT applied its generic cooldown. The speaker, encounter, OStim count and playthrough checks still apply. There is one claim per confirmed count. ShARMAT's speech switch still mutes cries. Ordinary scenes keep their normal cooldown.
-- A verified cry uses the character's voice, a short nonverbal response and an actor-specific variation. Unusable or addressed text gets a brief fallback. The server sends a single line without a listener or automatic rechat.
+- A verified cry can use the companion's own words, from restrained to startled. Awww! preserves one short exclamation of up to eight words. Lines that fail the speech checks get a brief vocal fallback. The server sends one line without a listener or automatic rechat.
 - Stage comments use words. After 30 seconds, sustained stages 4 and 6 can get another opportunity in a quiet gap, at most once per 30 seconds. The short sets wait for a gap in stage 6. Stage 8 stays quiet. A fresh observation is required. A pose change within one phase does not restart its timer.
 - If a dialogue turn or cry interrupts a comment, the bridge can retry once from current facts during that same phase. A new phase or the end of the encounter discards the retry. No old dialogue is queued. A cry has priority. Closely spaced events can still leave no gap for a comment.
 
@@ -13,7 +15,7 @@ In CHIM open the Awww! plugin page. Under **Record Estrus encounters**, set **Sp
 
 Each accepted generation can use a model and voice request. More verified cries can cost more than in dev.19. Awww! checks both subtitles and speech against the last three comments in this encounter. A lost probability roll stays spent. Playback that has already reached Skyrim cannot be recalled.
 
-See [the disposable gameplay check](docs/checks/acceptance-estrus.md#speech-delivery-in-010-dev20).
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#spoken-outcries-in-010-dev21).
 
 ## Combined FF actor candidate 0.1.0-dev.16
 

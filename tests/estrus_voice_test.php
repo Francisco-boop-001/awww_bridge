@@ -5,7 +5,7 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
 
 (function (): void {
     $keys = ['gameRequest', 'PROMPTS', 'awww_estrus_cry_source', 'awww_estrus_cry_event',
-        'awww_estrus_cry_ended', 'SCRIPTLINE_LISTENER', 'INLINE_NARRATION_MODE',
+        'awww_estrus_cry_ended', 'awww_estrus_cry_sound', 'PLAYER_NAME', 'SCRIPTLINE_LISTENER', 'INLINE_NARRATION_MODE',
         'CHIM_TTS_PRONUNCIATION_BYPASS', 'PRESERVE_ASTERISKS_IN_CONTEXT'];
     $backup = array_intersect_key($GLOBALS, array_flip($keys));
     try {
@@ -34,6 +34,35 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
                 'dictionary and raw context cannot restore rejected words');
         }
         check(count(array_unique($sounds)) === 7, 'replaying the same model refrain across seven claims varies the cry');
+        $GLOBALS['PLAYER_NAME'] = 'Rook of Riften';
+        $GLOBALS['awww_estrus_cry_event']['name'] = 'Actor A';
+        foreach (['Oh, gods…', 'By the Nine!', 'Gods!', 'I wasn’t expecting that!'] as $i => $words) {
+            $GLOBALS['awww_estrus_cry_ended'] = $i % 2 === 1;
+            $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
+            $wire = awwwEstrusCryWire('Actor A');
+            require __DIR__ . '/../server/prompts.php';
+            $prompt = $GLOBALS['PROMPTS'][$gameRequest[0]];
+            $render = $prompt['extra']['transformer'];
+            $spoken = $render($words);
+            check($spoken === $words && $render('One more line!') === '',
+                "a short spoken cry survives once, including a queued cry ($i)");
+            $frame = "Actor A|ScriptQueue|$spoken/fear/Hawke//$spoken/1/Lydia/abc\r\n";
+            check($wire($frame . $frame) === "Actor A|ScriptQueue|$words/fear///$words/1/explicit_disable_rechat/abc\r\n",
+                "one spoken cry reaches the final frame with no listener or rechat ($i)");
+        }
+        $GLOBALS['SCRIPTLINE_LISTENER'] = 'Ash';
+        require __DIR__ . '/../server/prompts.php';
+        $render = $GLOBALS['PROMPTS'][$gameRequest[0]]['extra']['transformer'];
+        check($render('What a flash!') === 'What a flash!', 'a short name inside another word does not erase speech');
+        foreach (['Ah, rOoK!', 'Hawke!', 'Actor A!', 'You startled me!', 'Help me!', 'Dragonborn!',
+            '*gasps*', '[startled]', 'Look|command', 'My/voice', "First\nSecond", 'Ah! Another sentence.',
+            'An unexpected cry of ecstasy escapes you.', 'I really cannot believe this is happening all over again!'] as $unsafe) {
+            $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
+            require __DIR__ . '/../server/prompts.php';
+            $render = $GLOBALS['PROMPTS'][$gameRequest[0]]['extra']['transformer'];
+            check(awwwEstrusVocalization($render($unsafe)) && $render('Follow-up!') === '',
+                'addressed, narrated or malformed output gets only a short fallback');
+        }
     } finally {
         foreach ($keys as $key) {
             unset($GLOBALS[$key]);
