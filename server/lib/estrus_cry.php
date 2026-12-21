@@ -5,7 +5,9 @@ require_once __DIR__ . '/estrus.php';
 require_once __DIR__ . '/estrus_voice.php';
 
 const AWWW_ESTRUS_CRY_EVENT = 'ext_awww_estrus_cry';
-const AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS = 600;
+// The NPC callback preceded the confirmed sample by 1.786 seconds in game.
+// Wait outside MAIN, still inside the native three-second correlation window.
+const AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS = 2500;
 const AWWW_ESTRUS_CRY_MAX_AGE_SECONDS = 15;
 const AWWW_ESTRUS_CRY_MAX_CLAIMS = 64;
 // Both CHIM natives stamp their packets with the same nanosecond clock.
@@ -79,6 +81,13 @@ function awwwEstrusCryWasClaimed(array $encounter, int $count): bool
     return $count <= $floor || in_array($count, $encounter['cry_claims'] ?? [], true);
 }
 
+function awwwEstrusCryStampUsed(array $encounter, int $stamp): bool
+{
+    // A later count can finish first. Refuse exact replays, not all older timestamps.
+    return ($encounter['cry_ts'] ?? null) === $stamp ||
+        in_array($stamp, $encounter['cry_stamps'] ?? [], true);
+}
+
 function awwwEstrusCryBeforeClose(array $encounter, int $stamp): bool
 {
     $end = $encounter['ended_ts'] ?? null;
@@ -105,14 +114,17 @@ function awwwEstrusPrepareCry(
     }
 
     $cancelRetried = false;
-    $deadline = hrtime(true) + AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS * 1_000_000;
+    $possibleDuplicate = false;
+    $start = hrtime(true);
+    $deadline = $start + AWWW_ESTRUS_CRY_SAMPLE_WAIT_MS * 1_000_000;
+    $candidate = null;
     do {
         $npc = awwwEstrusNpc($db, $name);
         $view = awwwEstrusCrySnapshot($npc, $scope, $name);
         if ($view !== null) {
             $encounter = $view['encounter'];
             if (($encounter['set'] ?? null) !== $event['set'] || !is_int($encounter['started_ts'] ?? null) ||
-                $encounter['started_ts'] > $stamp ||
+                $encounter['started_ts'] > $stamp || awwwEstrusCryStampUsed($encounter, $stamp) ||
                 (!$view['active'] && !awwwEstrusCryBeforeClose($encounter, $stamp))) {
                 return null;
             }
@@ -120,25 +132,59 @@ function awwwEstrusPrepareCry(
             $countStamp = $encounter['count_ts'] ?? 0;
             $gap = abs($countStamp - $stamp);
             $previousStamp = $encounter['previous_count_ts'] ?? null;
-            if ($countStamp - $stamp > AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS ||
-                (is_int($previousStamp) && abs($previousStamp - $stamp) <= $gap)) {
+            // An older callback may still be waiting for MAIN. If this stamp
+            // trails its sample, allow a closer sample to arrive before choosing.
+            if ($candidate !== null && $candidate['key'] !== $view['key']) {
+                return null;
+            }
+            if (is_int($previousStamp) && abs($previousStamp - $stamp) <= $gap) {
+                // Only use an older count we actually saw before the change.
+                if ($candidate === null || $candidate['count'] !== $count - 1 ||
+                    abs($previousStamp - $stamp) === $gap ||
+                    awwwEstrusCryWasClaimed($encounter, $candidate['count'])) {
+                    return null;
+                }
+                return $candidate;
+            }
+            if ($countStamp - $stamp > AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS) {
                 return null;
             }
             $countAt = $encounter['count_at'] ?? null;
-            if (!awwwEstrusCryWasClaimed($encounter, $count) && is_int($countAt) &&
-                $gap <= AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS &&
+            if ($count > 0 && $gap <= AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS && is_int($countAt) &&
                 abs($receivedAt - $countAt) <= AWWW_ESTRUS_CRY_MAX_AGE_SECONDS) {
-                return ['name' => $name, 'scope' => $scope, 'stamp' => $stamp, 'key' => $view['key'], 'count' => $count];
+                $claimed = awwwEstrusCryWasClaimed($encounter, $count);
+                if ($claimed) {
+                    $possibleDuplicate = true;
+                    $candidate = null;
+                    unset($GLOBALS['awww_estrus_cry_signal']);
+                } else {
+                    if ($possibleDuplicate) {
+                        awwwEstrusSignalCry();
+                        $possibleDuplicate = false;
+                    }
+                    $candidate = ['name' => $name, 'scope' => $scope, 'stamp' => $stamp, 'key' => $view['key'], 'count' => $count];
+                }
+                // A future sample cannot be closer once the same interval has
+                // elapsed. Never delay a matching sample that followed the callback.
+                if (!$view['active'] || $stamp <= $countStamp || hrtime(true) >= min($deadline, $start + $gap)) {
+                    return $candidate;
+                }
             }
         }
         // The native callback can reach Apache before the passive count sample.
-        if (connection_aborted() || hrtime(true) >= $deadline) {
+        if (connection_aborted()) {
+            return null;
+        }
+        if (hrtime(true) >= $deadline) {
+            if ($candidate !== null && $view !== null) {
+                return $candidate;
+            }
             // A matching callback can time out before the passive counter arrives.
             // Retire just the pending stage token so the line cannot resume after
             // this request releases its signal. Never manufacture or spend a count.
-            if (!empty($view['active']) && isset($view['encounter']['reaction_id'])) {
+            if (!$possibleDuplicate && !empty($view['active']) && isset($view['encounter']['reaction_id'])) {
                 $state = $view['state'];
-                unset($state['active']['reaction_id']);
+                awwwEstrusInterruptReaction($state['active'], time());
                 $outcome = awwwEstrusCommit($db, $npc, $state, $scope['init_id'] ?? null);
                 if ($outcome === 'conflict' && !$cancelRetried) {
                     $cancelRetried = true;
@@ -147,7 +193,7 @@ function awwwEstrusPrepareCry(
             }
             return null;
         }
-        usleep(50000);
+        usleep($possibleDuplicate ? 150000 : 50000);
     } while (true);
 }
 
@@ -203,6 +249,7 @@ function awwwEstrusClaimCry(
         }
         $encounter = $view['encounter'];
         if (($encounter['count'] ?? 0) < $count || awwwEstrusCryWasClaimed($encounter, $count) ||
+            awwwEstrusCryStampUsed($encounter, $stamp) ||
             (!$view['active'] && !awwwEstrusCryBeforeClose($encounter, $stamp))) {
             return null;
         }
@@ -220,10 +267,14 @@ function awwwEstrusClaimCry(
         $claims = $encounter['cry_claims'] ?? [];
         $floor = $encounter['cry_floor'] ?? $encounter['cry_count'] ?? 0;
         $claims[] = $count;
+        $stamps = $encounter['cry_stamps'] ?? [];
+        $stamps[$count] = $stamp;
         if (count($claims) > AWWW_ESTRUS_CRY_MAX_CLAIMS) {
             sort($claims, SORT_NUMERIC);
             $floor = array_shift($claims);
+            unset($stamps[$floor]);
         }
+        $state[$slot]['cry_stamps'] = $stamps;
         // MAIN acquisition is not FIFO. A later cry cannot spend an earlier verified count.
         $state[$slot]['cry_floor'] = $floor;
         $state[$slot]['cry_claims'] = $claims;

@@ -13,7 +13,8 @@ Int highestCount = -1
 Bool escapeObserved
 Float recoverAfter
 Float reactionDue
-Bool reactionHold
+Float phaseBegan
+Int reactionCheckSeq
 String reactionPhase
 Int loadNonce
 Int encounterNumber
@@ -76,7 +77,8 @@ Function ClearEncounter(Bool keepQueued = False)
     recoverAfter = 0.0
     reactionDue = 0.0
     reactionPhase = ""
-    reactionHold = False
+    phaseBegan = 0.0
+    reactionCheckSeq = 0
     escapeObserved = False
     targetActor = None
     targetThread = -1
@@ -309,7 +311,7 @@ Event OnOrgasm(String eventName, String sceneId, Float threadId, Form sender)
         Return
     EndIf
     If targetThread >= 0 && threadId == targetThread as Float && sender == targetActor
-        reactionDue = 0.0
+        ; The count cancels stale words on the server. Keep the next quiet-gap check.
         SampleThread()
     EndIf
 EndEvent
@@ -385,42 +387,42 @@ Function SampleThread()
     If scene == latestScene && count <= highestCount
         Return
     EndIf
-    Bool newClimax = count > 0 && count > highestCount
     RecordScene(scene)
     If count > highestCount
         highestCount = count
     EndIf
     Emit(sampling, "sample", ObservedFacts())
     If encounter == sampling && scene == latestScene && count == highestCount && closingEncounter == "" && recoverAfter == 0.0
-        ScheduleReaction(scene, newClimax)
+        ScheduleReaction(scene)
     EndIf
 EndFunction
 
-Function ScheduleReaction(String scene, Bool newClimax)
+Function ScheduleReaction(String scene)
     String phase = StringUtil.Substring(scene, StringUtil.GetLength(expectedPrefix))
     ; S41 through S46 are poses of S4. E4 and E41 are separate escape steps.
     If StringUtil.GetNthChar(phase, 0) == "s"
         phase = StringUtil.Substring(phase, 0, 2)
     EndIf
-    If newClimax
-        reactionDue = 0.0
-        reactionPhase = phase
-        Return
-    EndIf
     If phase == reactionPhase
         Return
     EndIf
     reactionPhase = phase
+    phaseBegan = Utility.GetCurrentRealTime()
+    reactionCheckSeq = 0
     reactionDue = 0.0
-    Bool longSet = expectedPrefix == "estrus_tentacle01_" || expectedPrefix == "estrus_tentacle02_" || \
-        expectedPrefix == "estrus_machine01_" || expectedPrefix == "estrus_etc02_"
-    If phase == "s8" || (phase == "s6" && !longSet)
+    If phase == "s8"
         Return
     EndIf
-    ; Coalesce quick transitions and give passive intake a head start.
-    reactionHold = False
-    reactionDue = Utility.GetCurrentRealTime() + 1.0
-    RegisterForSingleUpdate(1.0)
+    ; The short sets enter their final sequence at S6. Start with a hold
+    ; check there, not a spoken interruption at the transition itself.
+    Bool longSet = expectedPrefix == "estrus_tentacle01_" || expectedPrefix == "estrus_tentacle02_" || \
+        expectedPrefix == "estrus_machine01_" || expectedPrefix == "estrus_etc02_"
+    Float delay = 1.0
+    If phase == "s6" && !longSet
+        delay = 30.0
+    EndIf
+    reactionDue = phaseBegan + delay
+    RegisterForSingleUpdate(delay)
 EndFunction
 
 Function OfferReaction(String expected)
@@ -441,21 +443,47 @@ Function OfferReaction(String expected)
     String scene = latestScene
     Int sequence = eventSequence
     Int count = highestCount
-    Bool hold = reactionHold
+    String phase = reactionPhase
+    Float age = Utility.GetCurrentRealTime() - phaseBegan
+    If expected != encounter || reactionDue != due || closingEncounter != "" || recoverAfter != 0.0
+        Return
+    EndIf
     reactionDue = 0.0
+    String mode = "entry"
+    Bool sustained = phase == "s4" || phase == "s6"
+    Float delay = 0.0
+    If age >= 30.0 && sustained
+        mode = "hold"
+        delay = 10.0
+    Else
+        If age >= 5.0
+            mode = "retry"
+        EndIf
+        If age < 13.0
+            delay = 7.0
+        ElseIf sustained
+            delay = 30.0 - age
+        EndIf
+    EndIf
+    ; Arm the next eligibility check before any busy or changed-actor exit.
+    ; Only the server can authorize speech or roll a new opportunity.
+    If delay > 0.0
+        reactionDue = phaseBegan + age + delay
+        RegisterForSingleUpdate(delay)
+    EndIf
     If !OwnsThread() || expected != encounter || sequence != eventSequence || count < 0 || \
         OThread.GetScene(targetThread) != scene || OActor.GetTimesClimaxed(who) != count
         Return
     EndIf
-    String mode = "entry"
-    If hold
-        mode = "hold"
-    ElseIf reactionPhase == "s4" || reactionPhase == "s6"
-        ; At most one extra opportunity even when the pose never changes.
-        reactionHold = True
-        reactionDue = Utility.GetCurrentRealTime() + 30.0
-        RegisterForSingleUpdate(30.0)
+    ; During a static pose, renew the existing observed sample and give
+    ; passive intake a head start. A later check will use its new sequence.
+    If mode == "hold" && sequence == reactionCheckSeq
+        If expected == encounter && sequence == eventSequence && closingEncounter == ""
+            Emit(expected, "sample", ObservedFacts())
+        EndIf
+        Return
     EndIf
+    reactionCheckSeq = sequence
     If !who.Is3DLoaded() || who.IsDead() || who.IsInDialogueWithPlayer() || AIAgentFunctions.isActorTalking(name) != 0
         Return
     EndIf

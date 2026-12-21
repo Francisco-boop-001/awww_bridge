@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current local candidate is [0.1.0-dev.19](#speech-variation-in-010-dev19). Earlier sections record the checks for each build.
+The current local candidate is [0.1.0-dev.20](#speech-delivery-in-010-dev20). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -163,3 +163,14 @@ Use the dev.17 or dev.18 game listener with server dev.18. This update changes t
 4. During a slow reaction, verify the count and cry can complete independently. Check that no old reaction plays over the cry. Repeat with a normal conversation taking the dialogue lock and confirm that the optional response yields.
 
 Use the CHIM clock for elapsed time. A cached catalog version, HTTP 200, and server-side generation alone cannot establish audible playback.
+
+## Speech delivery in 0.1.0-dev.20
+
+Install both dev.20 components between scenes. Keep the previous package and a disposable save. Leave the normal ShARMAT cooldown in place. Note existing settings before changing them.
+
+1. Enable recording in Skyrim and CHIM. On one managed companion, set reaction chance to 100% and the cooldown to 25 seconds. Use a long encounter, including a short-set sixth phase such as ETC09. Check for comments in quiet gaps after 30 seconds and a different thought later in the same phase. A pose change alone must not produce another roll.
+2. Compare the OStim count, accepted claims, one unaddressed speech frame per claim and actual playback separately. Include a pair of distinct counts less than 30 seconds apart and duplicate callbacks. Listen for short character-specific vocal reactions without an addressed sentence or rechat. Confirm a second actor has a different voice pattern. An early callback can wait up to 2.5 seconds outside MAIN for its matching sample.
+3. Start another turn or cause a verified cry while a comment is pending. Expect priority speech first. A fresh opportunity may follow for up to 45 seconds only if the same actor, encounter and phase are still valid. Finish the encounter, change phase or reload before a retry and verify silence from the prior opportunity.
+4. Turn reaction chance to zero and verify a confirmed cry still works. Mute ShARMAT speech and verify counts continue without cries. Check an ordinary OStim scene retains its cooldown. Restore the prior settings.
+
+The offline replay substitutes generation and voice, reuses observed count intervals, and simulates the cooldown rewrite. It cannot establish provider throughput, in-game timing or audible speech.

@@ -372,7 +372,7 @@ require __DIR__ . '/../../server/prompts.php';
 $prompts = $GLOBALS['PROMPTS']['ext_awww_estrus_cry'] ?? [];
 $GLOBALS['SCRIPTLINE_LISTENER'] = 'Dova';
 check(str_contains($prompts['cue'][0] ?? '', 'has ended') &&
-    str_contains($prompts['cue'][0], ($prompts['extra']['transformer'])('Ah! A long refrain.')) &&
+    preg_match('/\A[A-Za-z]+, [a-z]+!\z/', ($prompts['extra']['transformer'])('Ah! A long refrain.')) === 1 &&
     ($prompts['extra']['transformer'])('A second line!') === '' &&
     $GLOBALS['SCRIPTLINE_LISTENER'] === '', 'the delayed cry uses past tense, one sound and an empty listener');
 check(ob_get_level() === $level + 1, 'only the claimed outcry installs a final wire guard');
@@ -497,10 +497,64 @@ check(awwwEstrusReactionCurrent($delivery) && $frame('The ground shook!', 'Cold 
 check($frame('No time to think!', 'Cold and dark!') === '' && $frame('Cold and dark!', '') === '',
     'a repeated voice cannot hide behind new subtitles or switch fields');
 check($frame('Listen to that!', 'The ground shook!') === '', 'a former subtitle cannot return as the voice');
+$rowForVeto = awwwEstrusNpc($db, $queueName);
+$stateForVeto = awwwEstrusDecodeState($rowForVeto['state']);
+$stateForVeto['active']['reaction_slot'] = awwwEstrusBaseStage($stateForVeto['active']['stage']);
+check(awwwEstrusCommit($db, $rowForVeto, $stateForVeto, $reactionScope['init_id'] ?? null) === 'applied',
+    'arm a real outstanding opportunity before the conflict');
 $db->signalOnCommit = true;
 check($frame('What a flash!', '') === '' && !$db->signalOnCommit && !awwwEstrusCryIdle(),
     'a cry starting inside the last write cancels the optional speech');
 unset($GLOBALS['awww_estrus_cry_signal']);
+
+$afterVeto = fixtureSelect($db, $queueName)['estrus']['active'];
+check(awwwEstrusDeferredSlot($afterVeto, time()) === $stateForVeto['active']['reaction_slot']
+    && $afterVeto['recent_reactions'] === $stateForVeto['active']['recent_reactions'],
+    'a cry during CAS defers the opportunity and never records the vetoed words');
+
+// A distinct signal can precede its own count while still near the prior claim.
+$rapidStamp = $nextStamp + 2_400_000_000;
+$rapidRequest = ['ext_nsfw_npc_orgasm', (string)$rapidStamp, (string)$gamets];
+$rapidDb = new class($db, $reverseSample, $rapidStamp, $gamets) {
+    public int $reads = 0;
+    public function __construct(private object $db, private array $sample, public int $stamp, private int $gamets, public int $next = 3) {}
+    public function fetchOne($sql, $params = []) {
+        if (str_contains($sql, 'WITH named') && ++$this->reads === 2) {
+            fixtureSendEstrus($this->db, ['seq'=>$this->next + 1,'count'=>$this->next] + $this->sample, $this->stamp + 200_000_000, $this->gamets);
+        }
+        return $this->db->fetchOne($sql, $params);
+    }
+};
+$rapid = awwwEstrusPrepareCry($rapidDb, $rapidRequest, $reverseEvent, $reverseProfile);
+check(($rapid['count'] ?? 0) === 3, 'a new callback 2.4s after a claimed count must wait for its own closer sample');
+
+// A busy MAIN can leave the first count unclaimed when the second callback arrives.
+$pendingStamp = $rapidStamp + 200_000_000;
+$lateStamp = $pendingStamp + 2_400_000_000;
+$heldRequest = [1=>(string)($pendingStamp + 100_000_000)] + $rapidRequest;
+$held = awwwEstrusPrepareCry($db, $heldRequest, $reverseEvent, $reverseProfile);
+$nextRequest = [1=>(string)$lateStamp] + $rapidRequest;
+$rapidDb->reads = 0;
+$rapidDb->stamp = $lateStamp;
+$rapidDb->next = 4;
+$later = awwwEstrusPrepareCry($rapidDb, $nextRequest, $reverseEvent, $reverseProfile);
+check(($held['count'] ?? null) === 3 && ($later['count'] ?? null) === 4,
+    'a distinct callback must wait for the closer count even when the first claim is waiting for MAIN');
+if ($held && $later) {
+    check(awwwEstrusClaimCry($db, $heldRequest, $held, $queueName, $reverseProfile) !== null &&
+        awwwEstrusClaimCry($db, $nextRequest, $later, $queueName, $reverseProfile) !== null,
+        'both queued rapid cries are delivered');
+}
+// Replay a stamp that was closer to the old count at the time it was spent.
+fixtureSendEstrus($db, ['seq'=>6,'count'=>5] + $reverseSample, $lateStamp + 5_000_000_000, $gamets);
+$spentRequest = [1=>(string)($lateStamp + 5_120_000_000)] + $rapidRequest;
+$spent = awwwEstrusPrepareCry($db, $spentRequest, $reverseEvent, $reverseProfile);
+check($spent && awwwEstrusClaimCry($db, $spentRequest, $spent, $queueName, $reverseProfile) !== null,
+    'first use of a slightly late stamp succeeds');
+fixtureSendEstrus($db, ['seq'=>7,'count'=>6] + $reverseSample, $lateStamp + 5_160_000_000, $gamets);
+check(awwwEstrusPrepareCry($db, $spentRequest, $reverseEvent, $reverseProfile) === null &&
+    awwwEstrusClaimCry($db, $spentRequest, ['count'=>6] + $spent, $queueName, $reverseProfile) === null,
+    'exact replay cannot consume a later, closer sample, even after waiting for MAIN');
 
 foreach ($failures as $label) {
     fwrite(STDERR, "FAIL $label\n");

@@ -109,8 +109,11 @@ Assert-Bridge ($threadEnd -match '^\s*If !CanSend\(\)' -and $threadEnd -match 'O
     $threadEnd -match 'CloseVerifiedEncounter\(closing\)' -and $threadEnd -notmatch 'If pendingScene') 'Teardown must verify its marker and actor roster and always close a bound encounter'
 $update = Get-PapyrusBody 'Event' 'OnUpdate'
 Assert-Bridge ($update -match 'ClearEncounter\(' -and $update -notmatch 'Emit\(') 'Recovery can clear local state without fabricating a close'
-Assert-Bridge ($update -match 'OfferReaction\(' -and $orgasm -match 'reactionDue = 0\.0' -and
-    (Get-PapyrusBody 'Function' 'ClearEncounter') -match 'reactionDue = 0\.0') 'A cry or cleared encounter cancels the stage timer'
+Assert-Bridge ($update -match 'OfferReaction\(' -and $orgasm -notmatch 'reactionDue = 0\.0' -and
+    (Get-PapyrusBody 'Function' 'ClearEncounter') -match 'reactionDue = 0\.0') 'Closing cancels the timer and a new count preserves the next eligibility check'
+$schedule = Get-PapyrusBody 'Function' 'ScheduleReaction'
+Assert-Bridge ($schedule -match '(?s)phase == "s6" && !longSet\s+delay = 30\.0' -and $offer -match '"retry"' -and $offer -match '"hold"' -and
+    $offer -match '(?s)RegisterForSingleUpdate.*isActorTalking') 'Sustained sixth phases and busy turns require fresh timed offers'
 Assert-Bridge ((Get-PapyrusBody 'Function' 'SampleThread') -match '(?s)Emit\(sampling, "sample".*ScheduleReaction\(') 'Passive intake precedes optional speech'
 $close = Get-PapyrusBody 'Function' 'CloseVerifiedEncounter'
 $finish = Get-PapyrusBody 'Function' 'SubmitClose'

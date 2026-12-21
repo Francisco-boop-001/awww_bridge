@@ -3,13 +3,21 @@ declare(strict_types=1);
 
 global $gameRequest;
 $type = $gameRequest[0] ?? null;
+// ShARMAT may rename a native callback before Awww! runs. CHIM snapshots
+// its original type before dispatch. Leave every other cooldown untouched.
+if ($type === 'nsfw_blocked_cooldown') {
+    $original = strtolower((string) ($GLOBALS['AUDIT_RUNID_REQUEST'] ?? ''));
+    if (in_array($original, ['ext_nsfw_npc_orgasm', 'ext_nsfw_orgasm'], true)) {
+        $type = $original;
+    }
+}
 if (in_array($type, ['ext_nsfw_npc_orgasm', 'ext_nsfw_orgasm', 'ext_awww_estrus_cry'], true)) {
     require_once __DIR__ . '/lib/estrus_cry.php';
     if ($type === AWWW_ESTRUS_CRY_EVENT) {
         terminate();
         exit;
     }
-    $event = awwwEstrusCryParse($gameRequest);
+    $event = awwwEstrusCryParse([0 => $type] + $gameRequest);
     if ($event === null || !awwwEstrusEnabled()) {
         return;
     }

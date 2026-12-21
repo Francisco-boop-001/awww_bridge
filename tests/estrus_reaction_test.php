@@ -19,7 +19,7 @@ declare(strict_types=1);
     check($slot(['at' => 174], 185, true) === 's4_hold', 'an 85-second hold with a fresh pose survives a pause');
     check($slot(['reactions' => ['s4_hold' => true]], 133, true) === null &&
         $slot(['stage' => 's2'], 132, true) === null && $slot(['at' => 100], 185, true) === null &&
-        $slot(['at' => 220], 221, true) === null, 'old observations or holds beyond two minutes cannot speak');
+        $slot(['at' => 220], 221, true) === 's4_hold', 'only a fresh observation keeps a long hold alive');
     check($slot(['stage' => 's86']) === null && $slot(['stage' => 's61', 'set' => 'machine02']) === null,
         'neither long nor short climax animations offer speech');
     check($slot(['stage' => 's63']) === 's6' && $slot(['stage' => 'e41']) === 'e41' && $slot(['stage' => 's9']) === 's9',
@@ -27,7 +27,7 @@ declare(strict_types=1);
     check($slot(['stage' => 'unknown']) === null, 'unmapped phases cannot speak');
     check($slot(['count' => 1, 'count_at' => 100]) === null &&
         $slot(['count' => 1, 'count_at' => 100, 'cry_count' => 1]) === null &&
-        $slot(['count' => 1, 'count_at' => 10]) === null, 'recent and outstanding cries win even if a reaction was due');
+        $slot(['count' => 1, 'count_at' => 10]) === 's4', 'recent cries win but an expired unclaimed count cannot mute the encounter');
     check($slot(['count' => 1, 'count_at' => 10, 'cry_count' => 1]) === 's4', 'a past claim does not permanently mute later stages');
     check(awwwEstrusReactionWins(60, 60) && !awwwEstrusReactionWins(60, 61) &&
         !awwwEstrusReactionWins(0, 1) && awwwEstrusReactionWins(100, 100), 'chance endpoints and threshold');

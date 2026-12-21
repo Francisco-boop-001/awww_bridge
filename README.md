@@ -1,22 +1,19 @@
 # Awww! to CHIM
 
-## Spontaneous reactions in 0.1.0-dev.19
+## Estrus speech in 0.1.0-dev.20
 
-With the dev.17 or dev.18 listener installed, update only the server extension to dev.19. The game scripts and ESP are unchanged. Existing Estrus recording switches still apply. No extra ESP, ShARMAT patch or animation files are required.
+Update **both** the server extension and the Awww! Skyrim bridge between encounters. If you update the server through CHIM, replace the old bridge in MO2 with the game-only ZIP. For automatic game plugin sync use the complete ZIP instead. Keep a single Awww! bridge enabled. No separate Estrus patch or change to ShARMAT is required.
 
-During a capture, the companion gets a different emotional direction as the situation changes. Sustained stages have their own directions. The bridge skips repeated wording using word fingerprints for up to three accepted stage lines from this actor's current encounter. No dialogue is copied into the next instruction. A skipped line does not get a second roll.
+- Awww! recognizes an original Estrus cry callback even if ShARMAT applied its generic cooldown. The speaker, encounter, OStim count and playthrough checks still apply. There is one claim per confirmed count. ShARMAT's speech switch still mutes cries. Ordinary scenes keep their normal cooldown.
+- A verified cry uses the character's voice, a short nonverbal response and an actor-specific variation. Unusable or addressed text gets a brief fallback. The server sends a single line without a listener or automatic rechat.
+- Stage comments use words. After 30 seconds, sustained stages 4 and 6 can get another opportunity in a quiet gap, at most once per 30 seconds. The short sets wait for a gap in stage 6. Stage 8 stays quiet. A fresh observation is required. A pose change within one phase does not restart its timer.
+- If a dialogue turn or cry interrupts a comment, the bridge can retry once from current facts during that same phase. A new phase or the end of the encounter discards the retry. No old dialogue is queued. A cry has priority. Closely spaced events can still leave no gap for a comment.
 
-For a verified cry the bridge chooses a short wordless sound from eight variants, ordered by encounter and count. CHIM still supplies the voice. The request allows a single speech frame, with no listener or rechat. Narration and translation cannot replace this sound. No setting is added.
+In CHIM open the Awww! plugin page. Under **Record Estrus encounters**, set **Spontaneous reaction chance** (0–100%, default 60%) and **Time between spontaneous reactions** (1–86400 seconds, default 25). Click **Save Estrus settings**. A chance of 0% silences optional comments. Recording and cries retain their own settings.
 
-In CHIM open the Awww! plugin page. Under **Record Estrus encounters**, set **Spontaneous reaction chance** (0–100%, default 60%) and **Time between spontaneous reactions** (1–86400 seconds, default 25). Click **Save Estrus settings**. A chance of 0% leaves recording and ShARMAT outcries alone. Accepted reactions use the NPC's normal CHIM voice and may use a model and voice request.
+Each accepted generation can use a model and voice request. More verified cries can cost more than in dev.19. Awww! checks both subtitles and speech against the last three comments in this encounter. A lost probability roll stays spent. Playback that has already reached Skyrim cannot be recalled.
 
-The companion can react to a new phase and gets one extra chance after about 30 seconds in a sustained phase. Changing poses does not restart the timer. After a pause the bridge accepts that extra chance up to two minutes into the phase if the last sample is at most 45 seconds old.
-
-Each connector uses its configured completion budget for stage reactions, including reasoning and the JSON response. Speech is limited to one unaddressed line of up to two short sentences and 18 words. A pending line expires after 20 seconds. During that time it may follow one normal forward step by up to 10 seconds. Climaxes, escapes, endings, a new count or loss of actor verification cancel the earlier line.
-
-Optional generation yields the dialogue lock during model and voice requests. A cry can proceed while the optional request is in flight. The bridge checks for a busy turn and a pending cry again before sending speech. A line already delivered to the client cannot be recalled.
-
-See [the disposable gameplay check](docs/checks/acceptance-estrus.md#speech-variation-in-010-dev19).
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#speech-delivery-in-010-dev20).
 
 ## Combined FF actor candidate 0.1.0-dev.16
 

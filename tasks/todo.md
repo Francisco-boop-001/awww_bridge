@@ -79,3 +79,26 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - Passed 391 PHP checks, 56 PostgreSQL checks, 31 settings checks, three ESP and package tests, all three Papyrus contracts, and the focused and full isolated CHIM transport runs with the extracted package. The focused run uncovered a cold stock NPC catalog query and a transient worker teardown race. Collecting statistics in the disposable fixture reduced that query from 7324 ms to 0.961 ms. Kept the original five-second delivery deadline and verified cleanup failure paths.
 - Reviewed server package SHA-256 7d1feffddf775efe63d943809dfd1e689603b39b471d51a9a389ed7ab0731386. All 18 server files match the package and catalog. The five game runtime files match dev.18.
 - A last-moment cancellation can leave a suppressed line among the three recent fingerprints until displaced or the encounter ends. Eight sounds can cycle. Tests used synthetic speech with a populated database. Live cold-start latency, model wording, voice playback and gameplay remain unverified. No installation or publication.
+
+# Awww! dev.20 — independent cries and sustained reactions
+
+- [x] Reproduce the cooldown, early signal, long phase, brief voice and interruption cases with focused fixtures.
+- [x] Bind confirmed counts independently of ShARMAT's generic cooldown. Keep mute, duplicate, identity and ordinary-scene protections.
+- [x] Give each actor brief varied cries and offer fresh situational speech in sustained phases. Defer interrupted opportunities only while still relevant.
+- [x] Compile and package the existing bridge, verify the extracted build and replay the recorded timing offline.
+- [x] Request independent adversarial review. Fix confirmed defects, rerun checks, repeat review and record limits.
+
+## Dev.20 review
+
+- Verified each confirmed count independently of the generic cooldown. The offline replay of 18 counts with paired callbacks delivered one speech frame per count, including the sample delayed by 1.786 seconds. Two late stage 6 opportunities succeeded in quiet gaps.
+- Preserved short, unaddressed actor-specific cries. Stage comments require words. An interrupted opportunity may be offered once again in the same phase for up to 45 seconds. Old dialogue is discarded.
+- The adversarial reviews caught stale retries, sound-only comments, a late veto during the final write, rerolls after filtered output, and misattribution of rapid or replayed callbacks. Added regressions and fixed each confirmed case. The final independent review cleared this package, including both orders of dialogue lock acquisition and the 64-entry claim limit.
+- Passed 418 PHP checks, lint on the 17 packaged PHP files, 63 private PostgreSQL checks, 31 settings checks, all three Papyrus contracts, three ESP and package tests and the full network-isolated pinned CHIM transport run. All 18 server files match the package.
+- Caprica compiled the scripts with its usual event warnings. Only the listener runtime changed. Champollion still cannot reconstruct StartEncounter at high level. Disassembly verified that routine is identical to dev.19 and only the five intended routines changed.
+- No live installation or publication. Synthetic speech cannot verify actual provider latency or audible playback. More accepted cries can use more model and voice calls. Comments still depend on quiet gaps.
+
+| Archive | SHA-256 |
+| --- | --- |
+| `AwwwCHIMBridge-0.1.0-dev.20-game-only.zip` | `cbc8169a1388fc466caca5c76ecca5fb368e23737f094684c43ca450edca350d` |
+| `AwwwCHIMBridge-0.1.0-dev.20.zip` | `9c6842c6dcb850f5e8522533f92187a0a42f1d982c7f01cd8d8187ff8273ad61` |
+| `awww_bridge-0.1.0-dev.20.dwpkg` | `24ea8a9f9b805ea02617701c23508a3d50fc2c1bdf7c780035a04eb5aebfae99` |

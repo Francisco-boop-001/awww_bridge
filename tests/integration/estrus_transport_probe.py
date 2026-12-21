@@ -158,6 +158,8 @@ class Probe:
             $text = $GLOBALS['awww_estrus_offer']['hold'] ? 'I can still think!' :
                 'No! The whole floor is shaking and the gears are still turning!';
             if ($GLOBALS['awww_estrus_offer']['stage'] === 's6') $text = 'Still standing!';
+            if ($GLOBALS['awww_estrus_offer']['deferred']) $text = 'A moment to breathe!';
+            if ($GLOBALS['awww_estrus_offer']['stage'] === 's62') $text = 'My resolve holds!';
             $line = $TRANSFORMER_FUNCTION($text);
             if (is_file($trace . '/repeat-stage')) {
                 if ($line !== '') throw new RuntimeException('Repeated motif reached TTS');
@@ -735,6 +737,16 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
     def sharmat_outcries(self):
         sharmat = self.site / "ext/aiagent_nsfw"
         sharmat.mkdir()
+        # Installed ShARMAT changes the event name before Awww! runs while
+        # leaving the native body and CHIM's original audit type intact.
+        (sharmat / "preprocessing.php").write_text("""<?php
+        global $gameRequest;
+        if (file_exists(getenv('AWWW_TRACE') . '/cooldown') &&
+            in_array($gameRequest[0], ['ext_nsfw_orgasm','ext_nsfw_npc_orgasm'], true)) {
+            $gameRequest[0] = "nsfw_blocked_cooldown";
+            file_put_contents(getenv('AWWW_TRACE') . '/rewritten', "yes");
+        }
+        """)
         (sharmat / "prerequest.php").write_text("""<?php
         if (in_array($gameRequest[0] ?? '', ['ext_nsfw_orgasm', 'ext_nsfw_npc_orgasm'], true)) {
             $GLOBALS['AWWW_FIXTURE_SHARMAT_FALLBACK'] = true;
@@ -802,7 +814,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 return None
             result = json.loads(receipt.read_text())
             sound = result["speech"]
-            assert re.fullmatch("[A-Za-z]{2,6}!", sound) and sound in result["cue"], result
+            assert re.fullmatch("[A-Za-z]{2,7}, [a-z]{2,7}!", sound) and "personality" in result["cue"], result
             assert result["audio"] == [[sound, sound, sound]], "one matching TTS, subtitle and history entry"
             assert frames == [f"{name}|ScriptQueue|{sound}/fear////1/explicit_disable_rechat/abc"], frames
             return result
@@ -814,7 +826,10 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             FROM public.core_npc_master WHERE npc_name='{actor}'
         """) == "1", "fixture must enable Awww! and store the verified count"
         first_stamp = self.stamp + 1
+        cooldown = self.trace / "cooldown"
+        cooldown.touch()
         result = trigger()
+        assert (self.trace / "rewritten").is_file(), "must exercise real preprocessing order"
         assert result and result["event"] == "ext_awww_estrus_cry" and not result["sharmat_fallback"], result
         assert result["actor"] == actor and "tentacles" in result["cue"]
         assert "no addressee" in result["cue"] and "Hawke" not in result["cue"] + result["data"]
@@ -833,6 +848,9 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         finally:
             muted.unlink()
         assert trigger(event="ext_nsfw_orgasm")["event"] == "ext_awww_estrus_cry"
+        blocked = trigger("Ordinary_OStim_Scene")
+        assert blocked["event"] == "nsfw_blocked_cooldown", "ordinary cooldown was bypassed"
+        cooldown.unlink()
         ordinary = trigger("Ordinary_OStim_Scene")
         assert ordinary and ordinary["event"] == "ext_nsfw_npc_orgasm" and ordinary["sharmat_fallback"]
         assert ordinary["listener"] == "Hawke", "ordinary model listener passes through"
@@ -946,11 +964,18 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 cry = executor.submit(trigger, stage6)
                 result = cry.result(timeout=5)
                 assert not pending.done(), "the cry must not wait for the optional provider"
-                observe("end", 7, scene=stage6, count=1)
             finally:
                 hold.unlink(missing_ok=True)
             assert pending.result() == [], "late reaction dropped at final wire boundary"
             assert result and result["event"] == "ext_awww_estrus_cry" and result["listener"] == ""
+        assert stage(6, stage6, count=1, mode="retry") == [], "a fresh count keeps priority"
+        self.sql(f"""UPDATE public.core_npc_master SET plugin_extended_data =
+            jsonb_set(plugin_extended_data, '{{awww_estrus,active,count_at}}',
+                to_jsonb(floor(extract(epoch from now()))::bigint-10)) WHERE npc_name='{actor}'""")
+        assert stage(6, stage6, count=1, mode="retry") == [
+            f"{actor}|ScriptQueue|A moment to breathe!/fear////1/explicit_disable_rechat/abc"], "count interruption gets a new thought"
+        assert stage(6, stage6, count=1, mode="retry") == []
+        observe("end", 7, scene=stage6, count=1)
         assert trigger(stage6) is None and stage(5, stage6) == []
         assert self.sql(f"""SELECT plugin_extended_data->'awww_estrus'->'completed'->>'cry_count'
                             FROM public.core_npc_master WHERE npc_name='{actor}'""") == "1"
@@ -1037,6 +1062,10 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                         owner.stdin.close()
             finally:
                 hold.unlink(missing_ok=True)
+        # A real delivery veto returns one opportunity. It never replays the stale words.
+        assert stage(2, one, mode="retry", mark="74-5") == [
+            f"{actor}|ScriptQueue|A moment to breathe!/fear////1/explicit_disable_rechat/abc"]
+        assert stage(2, one, mode="retry", mark="74-5") == []
         # Closing while an unrelated turn owns MAIN must not lose a verified cry.
         early_packet(kind="sample", seq=3, scene=scene, count=1)
         with ThreadPoolExecutor(max_workers=1) as executor:
@@ -1056,6 +1085,62 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             assert after_close and after_close["event"] == "ext_awww_estrus_cry"
             assert after_close["listener"] == "" and trigger() is None
         print("PASS connector budget, adjacent phase grace, busy delivery, cry preemption and queued close", flush=True)
+        # Replay the observed callback/count gaps with synthetic actor data. The
+        # real cooldown suppressed pairs 2,4,6,8,9,12,13,15,16. The companion
+        # had 18 counts, with the 17th sample 1.786 s behind its first callback.
+        early = dict(observe2, encounter_id="74-6")
+        early_packet(kind="start", seq=1, set="ETC09")
+        offsets = [58.606,82.249,103.672,121.062,148.137,165.499,282.131,292.515,303.327,
+                   314.099,406.398,415.584,426.010,436.604,447.404,457.913,480.196,638.989]
+        origin = self.stamp
+        sounds = []
+        sixth = 'Estrus_ETC09_S64'
+        for count, offset in enumerate(offsets, 1):
+            phase = 'Estrus_ETC09_S43' if count < 6 else sixth
+            self.stamp = origin + round(offset * 1e9)
+            if count in (2, 4, 6, 8, 9, 12, 13, 15, 16):
+                cooldown.touch()
+            else:
+                cooldown.unlink(missing_ok=True)
+            def emit_count():
+                early_packet(kind="sample", seq=count+1, scene=phase, count=count)
+            if count == 17:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    before = pool.submit(trigger, phase, stamp=self.stamp - 1_786_000_000)
+                    time.sleep(1.786)
+                    assert not before.done(), "the early callback must still be waiting outside MAIN"
+                    emit_count()
+                    receipt = before.result(timeout=5)
+            else:
+                emit_count()
+                receipt = trigger(phase)
+            assert receipt and receipt["event"] == "ext_awww_estrus_cry", count
+            sounds.append(receipt["speech"])
+            cooldown.touch()
+            assert trigger(phase) is None, f"duplicate callback spent count {count} twice"
+        cooldown.unlink()
+        assert len(set(sounds)) >= 16
+        state = f"SELECT plugin_extended_data->'awww_estrus'->'active' FROM core_npc_master WHERE npc_name='{actor}'"
+        assert json.loads(self.sql(state))['cry_claims'] == list(range(1,19))
+        assert stage(19, sixth, 18, mark="74-6", mode="hold") == []
+        def advance_hold():
+            self.sql(f"""UPDATE public.core_npc_master SET plugin_extended_data =
+                jsonb_set(jsonb_set(jsonb_set(jsonb_set(plugin_extended_data, '{{awww_estrus,active,phase_at}}',
+                to_jsonb(floor(extract(epoch from now()))::bigint-400)), '{{awww_estrus,active,count_at}}',
+                to_jsonb(floor(extract(epoch from now()))::bigint-15)), '{{awww_estrus,active,reaction_at}}', '1'),
+                '{{awww_estrus,active,reactions,s6_hold}}', '1') WHERE npc_name='{actor}'""")
+        advance_hold()
+        assert stage(19, sixth, 18, mark="74-6", mode="hold") == [
+            f"{actor}|ScriptQueue|I can still think!/fear////1/explicit_disable_rechat/abc"]
+        assert stage(19, sixth, 18, mark="74-6", mode="hold") == []
+        advance_hold()
+        fresh = "Estrus_ETC09_S62"
+        early_packet(kind="sample", seq=20, scene=fresh, count=18)
+        assert stage(20, fresh, 18, mark="74-6", mode="hold") == [
+            f"{actor}|ScriptQueue|My resolve holds!/fear////1/explicit_disable_rechat/abc"]
+        early_packet(kind="end", seq=21, scene=fresh, count=18)
+        assert stage(20, fresh, 18, mark="74-6", mode="hold") == []
+        print("PASS 18 distinct confirmed counts with paired callbacks, a delayed sample, two late S6 gaps and closed-state refusal", flush=True)
         # A verified cry keeps priority even with spontaneous frequency set to zero.
         self.sql("UPDATE general_settings SET value='0' WHERE id='awww_bridge_estrus_reaction_chance'")
         assert self.send(1401, "legacy", ff_packet("sample", "75-2", seq=4, scene=new_pose, count=1)) == (200, CLOSE)

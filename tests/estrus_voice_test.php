@@ -24,7 +24,7 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
             $prompt = $GLOBALS['PROMPTS'][$gameRequest[0]];
             $render = $prompt['extra']['transformer'];
             $sounds[] = $sound = $render('Ah! Hawke, wait. Let me fall, let me breathe!');
-            check(preg_match('/\A[A-Za-z]{2,6}!\z/', $sound) === 1 && str_contains($prompt['cue'][0], $sound),
+            check(preg_match('/\A[A-Za-z]{2,7}, [a-z]{2,7}!\z/', $sound) === 1 && str_contains($prompt['cue'][0], 'personality'),
                 'one approved sound even when the first model line already contains a monologue');
             check($render('Let me fall, let me breathe!') === '' && $render('Another line.') === '',
                 'later streaming segments cannot extend the cry');

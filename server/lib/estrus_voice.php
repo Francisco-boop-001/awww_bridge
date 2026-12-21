@@ -73,14 +73,31 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent): 
     return false;
 }
 
-// Pick one short vocalization per verified count. A different encounter can start
-// at a different point and traverse the eight sounds in a different order.
-function awwwEstrusCrySound(array $prepared): string
+// Keep the model's acting choice within a tiny phonetic alphabet. Spoken
+// dialogue, names, commands and prose never become the fallback voice.
+function awwwEstrusVocalization(string $text): bool
 {
-    $sounds = ['Ah!', 'Ngh!', 'Oh!', 'Hah!', 'Ugh!', 'Hnn!', 'Gah!', 'Huh!'];
-    $seed = crc32($prepared['key'][2]);
-    $step = 1 + 2 * (($seed >> 3) % 4);
-    return $sounds[($seed + ($prepared['count'] - 1) * $step) % count($sounds)];
+    $beat = '(?:a{1,3}h{1,3}|ha{1,3}h?|h{1,2}n{1,3}h?|n{1,3}g?h{1,2}|o{1,3}h{1,3}|u{1,3}gh|uhh|ga{1,3}h|huh|mm+h?)';
+    return preg_match('/\A' . $beat . '(?:[ ,.!…—-]+' . $beat . ')?[.!…]*\z/iDu', trim($text)) === 1;
+}
+
+function awwwEstrusCrySound(array $prepared, string $input = ''): string
+{
+    // The actor sets the timbre and pace. The encounter and verified count
+    // vary the second breath even if the model keeps offering the same one.
+    $voice = crc32(($prepared['name'] ?? '') . '|' . ($prepared['key'][3] ?? $prepared['key'][1]));
+    $offset = crc32($prepared['key'][2]) + $prepared['count'] - 1;
+    $attacks = ['Ah', 'Hah', 'Ngh', 'Oh', 'Hnn', 'Aah', 'Hnh', 'Ugh'];
+    $tails = ['ah', 'hnn', 'ooh', 'hah', 'nnh', 'uhh', 'oh', 'nh', 'aah', 'hnh', 'ngh', 'oohh',
+        'mmh', 'haah', 'ugh', 'nngh', 'aahh', 'hhn', 'ohh', 'gaaah'];
+    $first = $attacks[($voice + intdiv($offset, 3)) % count($attacks)];
+    if (strlen($input) <= 24 && awwwEstrusVocalization($input)) {
+        preg_match('/[a-z]{2,7}/i', $input, $match);
+        $first = ucfirst(strtolower($match[0]));
+    }
+    $step = [1, 3, 7, 9, 11, 13, 17, 19][($voice >> 4) % 8];
+    $second = $tails[($voice + $offset * $step) % count($tails)];
+    return $first . ', ' . $second . '!';
 }
 
 // CHIM may supply a new listener or rechat target after text transformation.
@@ -124,8 +141,10 @@ function awwwEstrusSpeechWire(string $name, Closure $accept): Closure
     };
 }
 
-function awwwEstrusCryWire(string $name, string $sound): Closure
+function awwwEstrusCryWire(string $name, ?string $sound = null): Closure
 {
-    return awwwEstrusSpeechWire($name, static fn(string $text, string $phonetic): bool =>
-        $text === $sound && ($phonetic === '' || $phonetic === $sound));
+    return awwwEstrusSpeechWire($name, static function (string $text, string $phonetic) use ($sound): bool {
+        $expected = $sound ?? ($GLOBALS['awww_estrus_cry_sound'] ?? null);
+        return $text === $expected && ($phonetic === '' || $phonetic === $expected);
+    });
 }

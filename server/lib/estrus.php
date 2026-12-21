@@ -177,6 +177,29 @@ function awwwEstrusCompatibleRefs(string $registered, string $observed): bool
         substr($registered, 2) === substr($observed, 2);
 }
 
+// Invalidate old words at once. Only the generating request, if it is
+// actually still in flight, can exchange this token for a fresh opportunity.
+function awwwEstrusInterruptReaction(array &$active, int $now): void
+{
+    $age = $now - ($active['reaction_at'] ?? 0);
+    if (isset($active['reaction_id'], $active['reaction_slot']) && $age >= 0 && $age <= 20) {
+        $active['interrupted'] = $active['reaction_id'];
+    }
+    unset($active['reaction_id']);
+}
+
+function awwwEstrusReturnOpportunity(array &$active, string $id, int $now): bool
+{
+    $age = $now - ($active['reaction_at'] ?? 0);
+    if (!isset($active['reaction_slot']) || $age < 0 || $age > 20 ||
+        ($active['reaction_id'] ?? $active['interrupted'] ?? null) !== $id) {
+        return false;
+    }
+    $active['deferred'] = ['slot' => $active['reaction_slot'], 'until' => $now + 45];
+    unset($active['reaction_at'], $active['reaction_id'], $active['reaction_slot'], $active['interrupted']);
+    return true;
+}
+
 function awwwEstrusAdvance(
     #[SensitiveParameter] array $previous,
     array $scope,
@@ -227,13 +250,14 @@ function awwwEstrusAdvance(
                 if (!awwwEstrusNextPhase($scene[0], $active['stage'] ?? '', $scene[1])) {
                     unset($active['reaction_id']);
                 }
+                unset($active['reaction_slot'], $active['deferred'], $active['interrupted']);
                 $active['phase_at'] = $now;
             }
             $active['stage'] = $scene[1];
         }
         if (isset($event['count'], $active['set'])) {
             if ($event['count'] > ($active['count'] ?? 0)) {
-                unset($active['reaction_id']);
+                awwwEstrusInterruptReaction($active, $now);
                 $active['previous_count_ts'] = $active['count_ts'] ?? null;
                 $active['count_at'] = $now;
                 $active['count_ts'] = $event['ts'];
@@ -247,7 +271,7 @@ function awwwEstrusAdvance(
     $active['at'] = $now;
     if ($kind === 'end') {
         $completed = $active;
-        unset($completed['recent_reactions']);
+        unset($completed['recent_reactions'], $completed['reaction_id'], $completed['reaction_slot'], $completed['deferred'], $completed['interrupted']);
         $completed['ended_ts'] = $event['ts'];
         $completed['escape_started'] = $event['escape_started'] ?? null;
         $completed['history_claimed'] = !$dynamic;

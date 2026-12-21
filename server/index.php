@@ -196,7 +196,7 @@ require_once __DIR__ . '/lib/estrus.php';
             $form, $checkboxes($keys, true), '<button name="action" value="save">Save Awww! settings</button> ',
             '<button name="action" value="delete_memory">Delete current Awww! memory</button></form>',
             $form, $checkboxes($estrusKeys, false), $numberFields,
-            '<p>Each eligible stage gets one chance to speak. A sustained stage gets one more after 30 seconds. ' .
+            '<p>Each eligible stage gets one chance to speak. Sustained stages 4 and 6 can speak again in quiet gaps after 30 seconds. ' .
             'Set the chance to 0 to silence these reactions. Recording and orgasm cries keep their own settings.</p>',
             '<button name="action" value="save_estrus">Save Estrus settings</button> ',
             '<button name="action" value="delete_estrus_memory" formnovalidate>Delete current Estrus memory</button></form>',
