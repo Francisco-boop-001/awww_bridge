@@ -9,6 +9,9 @@ const AWWW_ESTRUS_ACTIVE_SECONDS = 300;
 const AWWW_ESTRUS_AFTERMATH_SECONDS = 1800;
 const AWWW_ESTRUS_MAX_SECONDS = 86400;
 const AWWW_ESTRUS_REACTION_COOLDOWN = 25;
+// Includes connector latency and voice synthesis, independent of the next roll.
+const AWWW_ESTRUS_REACTION_LIFETIME = 35;
+const AWWW_ESTRUS_STEP_GRACE = 20;
 const AWWW_ESTRUS_LONG_SETS = ['tentacle01', 'tentacle02', 'machine01', 'etc02'];
 const AWWW_ESTRUS_SHORT_SETS = ['machine02', 'etc01', 'etc07', 'etc08', 'etc09'];
 
@@ -182,7 +185,7 @@ function awwwEstrusCompatibleRefs(string $registered, string $observed): bool
 function awwwEstrusInterruptReaction(array &$active, int $now): void
 {
     $age = $now - ($active['reaction_at'] ?? 0);
-    if (isset($active['reaction_id'], $active['reaction_slot']) && $age >= 0 && $age <= 20) {
+    if (isset($active['reaction_id'], $active['reaction_slot']) && $age >= 0 && $age <= AWWW_ESTRUS_REACTION_LIFETIME) {
         $active['interrupted'] = $active['reaction_id'];
     }
     unset($active['reaction_id']);
@@ -191,7 +194,7 @@ function awwwEstrusInterruptReaction(array &$active, int $now): void
 function awwwEstrusReturnOpportunity(array &$active, string $id, int $now): bool
 {
     $age = $now - ($active['reaction_at'] ?? 0);
-    if (!isset($active['reaction_slot']) || $age < 0 || $age > 20 ||
+    if (!isset($active['reaction_slot']) || $age < 0 || $age > AWWW_ESTRUS_REACTION_LIFETIME ||
         ($active['reaction_id'] ?? $active['interrupted'] ?? null) !== $id) {
         return false;
     }
@@ -261,6 +264,8 @@ function awwwEstrusAdvance(
                 $active['previous_count_ts'] = $active['count_ts'] ?? null;
                 $active['count_at'] = $now;
                 $active['count_ts'] = $event['ts'];
+                $active['count_seq'] = $event['seq'];
+                $active['count_stage'] = $scene[1] ?? null;
             }
             $active['count'] = max($active['count'] ?? 0, $event['count']);
         }

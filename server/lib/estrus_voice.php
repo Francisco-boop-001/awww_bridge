@@ -26,8 +26,7 @@ function awwwEstrusReactionDirection(string $stage, bool $hold): string
     };
 }
 
-// Only fingerprints of words from the last three accepted lines in this encounter.
-// Never paste generated dialogue back into the cue or the completed memory.
+// Fingerprint words without storing generated dialogue in the encounter.
 function awwwEstrusReactionSignature(#[SensitiveParameter] string $text): array
 {
     preg_match_all('/[\p{L}\p{N}]+/u', mb_strtolower($text, 'UTF-8'), $matches);
@@ -42,22 +41,25 @@ function awwwEstrusRecentSignatures(array $active): array
     return array_merge(...$recent);
 }
 
-function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent): bool
+function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent, bool $cry = false): bool
 {
     $words = awwwEstrusReactionSignature($text);
     if (!$words) {
         return true;
     }
-    $content = static function (array $tokens): array {
-        $common = awwwEstrusReactionSignature('the a an it is was are this that my I am and to of in on me for no not again');
-        return array_unique(array_diff($tokens, $common));
-    };
+    $common = awwwEstrusReactionSignature('the a an it is was are this that my I am and to of in on me for no not again' .
+        ($cry ? ' ah hah oh ohh ooh aah huh ugh ngh' : ''));
+    $content = static fn(array $tokens): array => array_values(array_unique(array_diff($tokens, $common)));
     $current = $content($words);
     foreach ($recent as $past) {
         if ($past === $words) {
             return true;
         }
         $other = $content($past);
+        // A single word can be the whole exclamation once breaths and filler are gone.
+        if ($cry && $current !== [] && $current === $other) {
+            return true;
+        }
         $shared = count(array_intersect($current, $other));
         if ($shared >= 2 && 2 * $shared >= min(count($current), count($other))) {
             return true;
@@ -71,6 +73,43 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent): 
         }
     }
     return false;
+}
+
+function awwwEstrusCryDirection(array $prepared): string
+{
+    $directions = [
+        'Let surprise cut a thought short.',
+        'Try to keep your composure until the last word.',
+        'Speak plainly in a sudden burst.',
+        'Let a few quiet words slip out.',
+        'Start in disbelief and catch your breath.',
+        'Give a sharp, startled exclamation.',
+    ];
+    $offset = crc32($prepared['key'][2]) + $prepared['count'];
+    return $directions[$offset % count($directions)];
+}
+
+// If the model echoes itself, keep a spoken beat without a second provider call.
+// Skip recent alternatives and any that would address a named listener.
+function awwwEstrusCryLine(array $prepared, #[SensitiveParameter] string $line, array $names): string
+{
+    if (!awwwEstrusCryWords($line, $names)) {
+        return awwwEstrusCrySound($prepared, $line);
+    }
+    $recent = $prepared['recent'] ?? [];
+    if (!awwwEstrusRepeated($line, $recent, true)) {
+        return $line;
+    }
+    $choices = ['Oh, mercy!', 'What a shock!', 'By the gods!', 'I can hardly breathe!',
+        'Oh, heavens!', 'My heart!', 'That took me by surprise!', 'Goodness!', 'Oh, my!', 'What a rush!'];
+    $start = crc32(($prepared['name'] ?? '') . '|' . $prepared['key'][2]) + $prepared['count'];
+    for ($i = 0; $i < count($choices); ++$i) {
+        $next = $choices[($start + $i) % count($choices)];
+        if (awwwEstrusCryWords($next, $names) && !awwwEstrusRepeated($next, $recent, true)) {
+            return $next;
+        }
+    }
+    return awwwEstrusCrySound($prepared);
 }
 
 // An outcry may be a single word. Keep the speaker's wording in one short
@@ -160,10 +199,11 @@ function awwwEstrusSpeechWire(string $name, Closure $accept): Closure
     };
 }
 
-function awwwEstrusCryWire(string $name, ?string $sound = null): Closure
+function awwwEstrusCryWire(string $name, ?string $sound = null, ?array $prepared = null): Closure
 {
-    return awwwEstrusSpeechWire($name, static function (string $text, string $phonetic) use ($sound): bool {
+    return awwwEstrusSpeechWire($name, static function (string $text, string $phonetic) use ($sound, $prepared): bool {
         $expected = $sound ?? ($GLOBALS['awww_estrus_cry_sound'] ?? null);
-        return $text === $expected && ($phonetic === '' || $phonetic === $expected);
+        return $text === $expected && ($phonetic === '' || $phonetic === $expected) &&
+            ($prepared === null || awwwEstrusClaimView($prepared) !== null);
     });
 }

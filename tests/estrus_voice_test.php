@@ -13,6 +13,7 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
         $gameRequest = ['ext_awww_estrus_cry'];
         $GLOBALS['awww_estrus_cry_source'] = 'a Dwemer contraption';
         $sounds = [];
+        $cryDirections = [];
         for ($count = 1; $count <= 7; ++$count) {
             $GLOBALS['awww_estrus_cry_event'] = ['count' => $count, 'key' => [21, '000A2C94', '73-1', null]];
             $GLOBALS['awww_estrus_cry_ended'] = $count === 7;
@@ -23,6 +24,9 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
             require __DIR__ . '/../server/prompts.php';
             $prompt = $GLOBALS['PROMPTS'][$gameRequest[0]];
             $render = $prompt['extra']['transformer'];
+            if ($count < 7) {
+                $cryDirections[] = $prompt['cue'][0];
+            }
             $sounds[] = $sound = $render('Ah! Hawke, wait. Let me fall, let me breathe!');
             check(preg_match('/\A[A-Za-z]{2,7}, [a-z]{2,7}!\z/', $sound) === 1 && str_contains($prompt['cue'][0], 'personality'),
                 'one approved sound even when the first model line already contains a monologue');
@@ -33,6 +37,22 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
             check($GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] && !$GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'],
                 'dictionary and raw context cannot restore rejected words');
         }
+        check(count(array_unique($cryDirections)) === 6, 'consecutive cries receive different acting directions');
+        $GLOBALS['awww_estrus_cry_event']['recent'] = [awwwEstrusReactionSignature('Hah - the bell rings again!')];
+        foreach (['Ohh - by the Nine, the bell rings again!', 'Hah - oh, the bell rings sweet!'] as $echo) {
+            require __DIR__ . '/../server/prompts.php';
+            $replacement = $GLOBALS['PROMPTS'][$gameRequest[0]]['extra']['transformer']($echo);
+            check(!str_contains(strtolower($replacement), 'bell') && awwwEstrusCryWords($replacement, []),
+                'a recycled image gets a short spoken alternative without a second generation');
+        }
+        foreach (['The bell!' => 'Oh, the bell again!', 'Gods!' => 'Oh, gods!'] as $prior => $echo) {
+            $test = $GLOBALS['awww_estrus_cry_event'];
+            $test['recent'] = [awwwEstrusReactionSignature($prior)];
+            check(awwwEstrusCryLine($test, $echo, []) !== $echo &&
+                awwwEstrusCryLine($test, 'Oh, mercy!', []) === 'Oh, mercy!',
+                'filler cannot disguise a one-word echo or veto an unrelated exclamation');
+        }
+        unset($GLOBALS['awww_estrus_cry_event']['recent']);
         check(count(array_unique($sounds)) === 7, 'replaying the same model refrain across seven claims varies the cry');
         $GLOBALS['PLAYER_NAME'] = 'Rook of Riften';
         $GLOBALS['awww_estrus_cry_event']['name'] = 'Actor A';

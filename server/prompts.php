@@ -58,6 +58,7 @@ $GLOBALS['PROMPTS'][$gameRequest[0]] = [
         $opening . "Let out one unexpected cry of ecstasy into the air. It has no addressee. " .
         "Use a few words of your own, at most eight in one breath. " .
         "Let your personality shape the delivery, from restrained to startled. " .
+        awwwEstrusCryDirection($prepared) . " Use fresh, direct language. Avoid recurring metaphors, prayers and refrains. " .
         "No names, second person, requests, narration, actions or follow-up.",
     ],
     'extra' => [
@@ -75,8 +76,11 @@ $GLOBALS['PROMPTS'][$gameRequest[0]] = [
             $line = trim($line);
             $player = trim((string) ($GLOBALS['PLAYER_NAME'] ?? ''));
             $names = [$player, explode(' ', $player, 2)[0], $prepared['name'] ?? '', $listener];
-            return $GLOBALS['awww_estrus_cry_sound'] = awwwEstrusCryWords($line, $names)
-                ? $line : awwwEstrusCrySound($prepared, $line);
+            $approved = awwwEstrusCryLine($prepared, $line, $names);
+            if (isset($prepared['scope']) && !awwwEstrusApproveCry($prepared, $approved)) {
+                return '';
+            }
+            return $GLOBALS['awww_estrus_cry_sound'] = $approved;
         },
     ],
 ];

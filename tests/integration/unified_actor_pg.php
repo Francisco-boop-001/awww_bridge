@@ -261,6 +261,15 @@ check($cry() === null && count($commands) === 2, 'the outcry claim is not repeat
 
 $GLOBALS['HERIKA_NAME'] = $name;
 $_GET['profile'] = md5($name);
+$ffWire = static function () use ($name, $capture): string {
+    $wire = awwwEstrusCryWire($name, 'Oh, mercy!', $capture);
+    return $wire("$name|ScriptQueue|Oh, mercy!/fear////1//abc\r\n");
+};
+check($ffWire() !== '', 'paired FF cry still owns its speaker');
+$db->fetchOne('BEGIN');
+$db->fetchOne("UPDATE core_npc_master SET plugin_extended_data = plugin_extended_data - 'awww_actor_identity' WHERE id=17");
+check($ffWire() === '', 'pairing loss during synthesis blocks an old FF claim');
+$db->fetchOne('ROLLBACK');
 $render = static function (int $stamp) use ($name, $gamets): array {
     $context = ['herika_name' => $name, 'game_request' => ['inputtext', (string) $stamp, (string) $gamets]];
     $lines = [];
@@ -555,6 +564,74 @@ fixtureSendEstrus($db, ['seq'=>7,'count'=>6] + $reverseSample, $lateStamp + 5_16
 check(awwwEstrusPrepareCry($db, $spentRequest, $reverseEvent, $reverseProfile) === null &&
     awwwEstrusClaimCry($db, $spentRequest, ['count'=>6] + $spent, $queueName, $reverseProfile) === null,
     'exact replay cannot consume a later, closer sample, even after waiting for MAIN');
+
+// The positive count arrived on S45, then S44 and End overtook the offer.
+$proposal = ['cry'=>true, 'ref'=>'00013483', 'id'=>'82-1', 'seq'=>7, 'count'=>6, 'stage'=>'s45'] + $reverseEvent;
+$proposalRequest = [1=>(string)($lateStamp + 5_170_000_000)] + $rapidRequest;
+$tryOffer = static fn(array $delta) => awwwEstrusPrepareCry($db, $proposalRequest, $delta + $proposal, $reverseProfile);
+fixtureSendEstrus($db, ['seq'=>8,'scene'=>'estrus_machine01_s44','count'=>6] + $reverseSample, $lateStamp + 5_165_000_000, $gamets);
+check($tryOffer([]) !== null && $tryOffer(['seq'=>1]) === null && $tryOffer(['stage'=>'s44']) === null &&
+    $tryOffer(['seq'=>8,'stage'=>'s44']) === null, 'bind only the original sequence and pose, even after the next variation');
+$verified = $tryOffer([]);
+check($verified !== null && awwwEstrusClaimCry($db, $proposalRequest, $verified, $queueName, $reverseProfile) !== null,
+    'the original counter can win once after a variation');
+if ($verified !== null) {
+    $GLOBALS['awww_estrus_cry_source'] = 'a Dwemer contraption';
+    $GLOBALS['awww_estrus_cry_event'] = $verified;
+    $gameRequest = $proposalRequest;
+    $gameRequest[0] = 'ext_awww_estrus_cry';
+    $GLOBALS['HERIKA_NAME'] = $queueName;
+    $_GET['profile'] = $reverseProfile;
+    $renderCry = static function (): Closure {
+        require __DIR__ . '/../../server/prompts.php';
+        return $GLOBALS['PROMPTS']['ext_awww_estrus_cry']['extra']['transformer'];
+    };
+    $sendCry = static function () use ($verified, $queueName): string {
+        $wire = awwwEstrusCryWire($queueName, 'Oh, mercy!', $verified);
+        return $wire("$queueName|ScriptQueue|Oh, mercy!/fear////1//abc\r\n");
+    };
+    check($renderCry()('Oh, mercy!') === 'Oh, mercy!' && $sendCry() !== '', 'current count reaches synthesis and delivery');
+    $db->fetchOne("UPDATE core_npc_master SET refid='00023483' WHERE id = 20");
+    check($renderCry()('Oh, mercy!') === '' && $renderCry()('Hawke, help me!') === '' && $sendCry() === '',
+        'a changed actor during generation or synthesis blocks words and fallback sounds');
+    $db->fetchOne("UPDATE core_npc_master SET refid='00013483' WHERE id = 20");
+    fixtureSendEstrus($db, ['kind'=>'end','seq'=>9,'count'=>7] + $reverseSample, $lateStamp + 5_190_000_000, $gamets);
+    check($sendCry() !== '', 'a later count and End on the original actor do not invalidate an existing claim');
+    $db->fetchOne('BEGIN');
+    $db->fetchOne("INSERT INTO public.eventlog (type, ts) VALUES ('init', $1)", [$lateStamp + 5_210_000_000]);
+    check($renderCry()('Still here!') === '' && $sendCry() === '', 'the old claim cannot follow an ordinary reload');
+    $db->fetchOne('ROLLBACK');
+    check($sendCry() !== '', 'undoing the fixture reload restores the original control');
+    fixtureSendEstrus($db, ['encounter_id'=>'82-2'] + $reverse + array_diff_key($start, ['actor_id'=>null]), $lateStamp + 5_200_000_000, $gamets);
+    check($renderCry()('Still here!') === '' && $sendCry() === '', 'new encounter invalidates both pending synthesis and speech');
+}
+
+// A newer pose or End can be the first packet to commit a positive count.
+// Race both directions, including the terminal carrying the first evidence.
+foreach (['sample', 'end'] as $kind) {
+    foreach ([false, true] as $overtaken) {
+        $number = ($kind === 'end' ? 5 : 3) + (int) $overtaken;
+        $id = '82-' . $number;
+        $origin = $lateStamp + $number * 10_000_000_000;
+        $startEvent = ['encounter_id'=>$id] + $reverse + array_diff_key($start, ['actor_id'=>null]);
+        fixtureSendEstrus($db, $startEvent, $origin, $gamets);
+        $pose = ['encounter_id'=>$id] + $reverseSample;
+        fixtureSendEstrus($db, ['seq'=>2,'count'=>0] + $pose, $origin + 1, $gamets);
+        $firstPose = ['seq'=>3,'scene'=>'estrus_machine01_s43'] + $pose;
+        $otherPose = ['kind'=>$kind,'seq'=>4,'scene'=>'estrus_machine01_s44'] + $pose;
+        foreach (($overtaken ? [4,3] : [3,4]) as $seq) {
+            fixtureSendEstrus($db, $seq === 4 ? $otherPose : $firstPose, $origin + $seq, $gamets);
+        }
+        $req = [1=>(string)($origin + 5)] + $rapidRequest;
+        $propose = static fn(int $seq) => awwwEstrusPrepareCry($db, $req,
+            ['id'=>$id,'count'=>1,'seq'=>$seq,'stage'=>'s4'.$seq] + $proposal, $reverseProfile);
+        $winner = $propose($overtaken ? 4 : 3);
+        check($winner !== null && $propose($overtaken ? 3 : 4) === null &&
+            awwwEstrusClaimCry($db, $req, $winner, $queueName, $reverseProfile) !== null &&
+            $propose(3) === null && $propose(4) === null,
+            'only the first persisted positive sample can authorize speech across ' . $kind . ' order ' . $number);
+    }
+}
 
 foreach ($failures as $label) {
     fwrite(STDERR, "FAIL $label\n");

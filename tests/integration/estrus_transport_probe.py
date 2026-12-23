@@ -148,6 +148,11 @@ class Probe:
 }
 """
         main.write_text(code.replace(anchor, capture + anchor, 1))
+        self.instrument("main.php", '$contextDataFull = array_merge($contextDataWorld, $contextDataHistoric);',
+                        r"""if (($gameRequest[0] ?? '') === 'ext_awww_estrus_cry') {
+            $contextDataFull[] = ['role'=>'assistant', 'content'=>'PreviousRefrainMarker'];
+            $compactHistoryBlock = 'PreviousRefrainMarker';
+        }""")
         self.instrument("main.php", 'requireFilesRecursively(__DIR__.DIRECTORY_SEPARATOR."ext".DIRECTORY_SEPARATOR,"context.php");',
                         r"""if (($_GET['awww_fixture_cry'] ?? '') === '1') {
         $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
@@ -201,14 +206,16 @@ class Probe:
             'cue' => $request,
             'listener' => $GLOBALS['SCRIPTLINE_LISTENER'],
             'speech' => $line,
+            'vocal_only' => $cry && awwwEstrusVocalization($line),
             'sharmat_fallback' => isset($GLOBALS['AWWW_FIXTURE_SHARMAT_FALLBACK']),
+            'history_clean' => !str_contains(json_encode([$head, $contextDataFull]), 'PreviousRefrainMarker'),
             'audio' => $audio ?? null,
         ], JSON_THROW_ON_ERROR);
         if (!$cry) {
             echo "AWWW_CRY=$receipt\n";
             return;
         }
-        file_put_contents(getenv('AWWW_TRACE') . '/cry-' . md5($GLOBALS['HERIKA_NAME']), $receipt);
+        file_put_contents(getenv('AWWW_TRACE') . '/cry-' . md5($GLOBALS['HERIKA_NAME']) . '-' . $gameRequest[1], $receipt);
         $prefix = $GLOBALS['HERIKA_NAME'] . '|ScriptQueue|';
         echo $prefix . "$line/fear/Hawke///1/Lydia/abc\r\n";
         echo $prefix . "Another speech/fear/Hawke///1/Lydia/def\r\n";
@@ -739,14 +746,15 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
     def sharmat_outcries(self):
         sharmat = self.site / "ext/aiagent_nsfw"
         sharmat.mkdir()
-        # Installed ShARMAT changes the event name before Awww! runs while
-        # leaving the native body and CHIM's original audit type intact.
+        # A cooldown exit in the earlier plugin prevents Awww! from seeing the native event.
         (sharmat / "preprocessing.php").write_text("""<?php
         global $gameRequest;
         if (file_exists(getenv('AWWW_TRACE') . '/cooldown') &&
             in_array($gameRequest[0], ['ext_nsfw_orgasm','ext_nsfw_npc_orgasm'], true)) {
             $gameRequest[0] = "nsfw_blocked_cooldown";
             file_put_contents(getenv('AWWW_TRACE') . '/rewritten', "yes");
+            // ShARMAT 3.1.1 terminates here, before Awww! preprocessing.
+            exit();
         }
         """)
         (sharmat / "prerequest.php").write_text("""<?php
@@ -784,11 +792,11 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
 
         spoken_cry = self.trace / "spoken-cry"
 
-        def trigger(scene_id=scene, event="ext_nsfw_npc_orgasm", *, name=actor, stamp=None, answer=None):
+        def trigger(scene_id=scene, event="ext_nsfw_npc_orgasm", *, name=actor, stamp=None, answer=None, offer=None, repeat=False):
             if stamp is None:
                 self.stamp += 1
                 stamp = self.stamp
-            payload = (f"{name}^^{scene_id}^" if event == "ext_nsfw_npc_orgasm"
+            payload = offer or (f"{name}^^{scene_id}^" if event == "ext_nsfw_npc_orgasm"
                        else f"{name}/{scene_id}/0/")
             data = base64.b64encode(
                 f"{event}|{stamp}|1401|(Context location: A ruin) Hawke:{payload}".encode()
@@ -797,7 +805,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             request = Request(f"http://127.0.0.1:8081/HerikaServer/stream.php?{query}",
                               headers={"X-CHIM-Playthrough": "legacy"})
             proof_line = re.escape(name.encode()) + rb"\|command\|ExtCmdAwwwEstrusListener_Proof@([a-f0-9]{32})\r\n"
-            receipt = self.trace / ("cry-" + md5(name.encode()).hexdigest())
+            receipt = self.trace / ("cry-" + md5(name.encode()).hexdigest() + "-" + str(stamp))
             receipt.unlink(missing_ok=True)
             frames = []
             with urlopen(request, timeout=25) as response:
@@ -819,13 +827,21 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             result = json.loads(receipt.read_text())
             sound = result["speech"]
             assert "personality" in result["cue"], result
-            if spoken_cry.exists():
+            assert "rings out" not in result["data"]
+            assert result["history_clean"], "old dialogue leaked into outcry prompt"
+            if repeat:
+                assert "bell" not in sound.lower() and len(sound.split()) <= 8 and not result["vocal_only"], sound
+            elif spoken_cry.exists():
                 assert sound == spoken_cry.read_text(), "a valid spoken outcry was replaced or lost"
             else:
                 assert re.fullmatch("[A-Za-z]{2,7}, [a-z]{2,7}!", sound), result
             assert result["audio"] == [[sound, sound, sound]], "one matching TTS, subtitle and history entry"
             assert frames == [f"{name}|ScriptQueue|{sound}/fear////1/explicit_disable_rechat/abc"], frames
             return result
+
+        def offer_cry(seq, count, phase=scene, *, mark="74-1", form=0x77BC1, name=actor, **kwargs):
+            body = f"awww_suggestion@{mark}@{form}@{seq}@{count}@{phase}@cry@{name}"
+            return trigger(event=EVENT, name=name, offer=body, **kwargs)
 
         sample("start", 1, set="Tentacle02")
         sample("sample", 2, scene=scene, count=1)
@@ -837,13 +853,20 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         cooldown = self.trace / "cooldown"
         cooldown.touch()
         spoken_cry.write_text("By the Nine!")
-        result = trigger()
+        assert trigger() is None and trigger(event="ext_nsfw_orgasm") is None
+        assert offer_cry(2, 1, form=0x77BC2) is None
+        assert offer_cry(2, 1, mark="74-99") is None
+        assert offer_cry(3, 1) is None and offer_cry(2, 0) is None
+        assert offer_cry(2, 1, "Estrus_Machine01_S43") is None
+        result = offer_cry(2, 1)
         spoken_cry.unlink()
+        cooldown.unlink()
         assert (self.trace / "rewritten").is_file(), "must exercise real preprocessing order"
         assert result and result["event"] == "ext_awww_estrus_cry" and not result["sharmat_fallback"], result
         assert result["actor"] == actor and "tentacles" in result["cue"]
         assert "no addressee" in result["cue"] and "Hawke" not in result["cue"] + result["data"]
         assert result["listener"] == "" and result["speech"], "clear even a model-supplied player listener"
+        assert offer_cry(2, 1) is None
         assert trigger() is None, "duplicate ShARMAT callback must not generate a second outcry"
         delayed_duplicate = first_stamp + 33_000_000
         self.stamp += 2_000_000_000
@@ -854,12 +877,14 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         muted = self.trace / "mute-outcry"
         muted.touch()
         try:
+            assert offer_cry(3, 2) is None, "independent offers must honor the speech switch"
             assert trigger() is None, "ShARMAT's Respond to Orgasms setting still applies"
         finally:
             muted.unlink()
         assert trigger(event="ext_nsfw_orgasm")["event"] == "ext_awww_estrus_cry"
-        blocked = trigger("Ordinary_OStim_Scene")
-        assert blocked["event"] == "nsfw_blocked_cooldown", "ordinary cooldown was bypassed"
+        assert offer_cry(3, 2) is None, "native and offer must share the claim"
+        cooldown.touch()
+        assert trigger("Ordinary_OStim_Scene") is None, "ordinary cooldown was bypassed"
         cooldown.unlink()
         ordinary = trigger("Ordinary_OStim_Scene")
         assert ordinary and ordinary["event"] == "ext_nsfw_npc_orgasm" and ordinary["sharmat_fallback"]
@@ -1031,10 +1056,10 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             assert stale.result() == [], "expired callback still cancels the older in-flight stage"
         assert self.send(1401, "legacy", json.dumps(observe2 | dict(kind="sample", seq=3, scene=scene, count=1))) == (200, CLOSE)
         assert trigger()["event"] == "ext_awww_estrus_cry", "the callback-only cancellation spent no cry"
-        # The first observed generation took 10.3 s. The stage had advanced once at 4 s.
+        # The observed 22 s response had crossed from S3 to S4 at 8 s.
         cue.unlink()
         early = dict(observe2, encounter_id="74-4")
-        one, two = "Estrus_Tentacle02_S1", "Estrus_Tentacle02_S2"
+        one, two = "Estrus_Tentacle02_S3", "Estrus_Tentacle02_S43"
         def early_packet(**facts):
             assert self.send(1401, "legacy", json.dumps(early | facts)) == (200, CLOSE)
         early_packet(kind="start", seq=1, set="Tentacle02")
@@ -1047,8 +1072,8 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 early_packet(kind="sample", seq=3, scene=two, count=0)
                 self.sql(f"""UPDATE public.core_npc_master SET plugin_extended_data =
                     jsonb_set(jsonb_set(plugin_extended_data, '{{awww_estrus,active,phase_at}}',
-                        to_jsonb(floor(extract(epoch from now()))::bigint-7)), '{{awww_estrus,active,reaction_at}}',
-                        to_jsonb(floor(extract(epoch from now()))::bigint-11)) WHERE npc_name='{actor}'""")
+                        to_jsonb(floor(extract(epoch from now()))::bigint-14)), '{{awww_estrus,active,reaction_at}}',
+                        to_jsonb(floor(extract(epoch from now()))::bigint-22)) WHERE npc_name='{actor}'""")
             finally:
                 hold.unlink(missing_ok=True)
             speech = delayed.result()
@@ -1078,21 +1103,25 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert stage(2, one, mode="retry", mark="74-5") == []
         # Closing while an unrelated turn owns MAIN must not lose a verified cry.
         early_packet(kind="sample", seq=3, scene=scene, count=1)
-        with ThreadPoolExecutor(max_workers=1) as executor:
+        with ThreadPoolExecutor(max_workers=2) as executor:
             with subprocess.Popen(["php", "-r", locker], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as owner:
                 try:
                     assert owner.stdout.readline().strip() == b"held"
                     before = self.entries().count("main")
                     spoken_cry.write_text("That took me by surprise!")
-                    queued = executor.submit(trigger)
+                    self.stamp += 2
+                    queued = executor.submit(trigger, stamp=self.stamp - 1)
+                    rival = executor.submit(offer_cry, 3, 1, mark="74-5", stamp=self.stamp)
                     until = time.monotonic() + 5
-                    while self.entries().count("main") == before and time.monotonic() < until:
+                    while self.entries().count("main") < before + 2 and time.monotonic() < until:
                         time.sleep(.02)
-                    assert self.entries().count("main") > before and not queued.done()
+                    assert self.entries().count("main") >= before + 2 and not queued.done() and not rival.done()
                     early_packet(kind="end", seq=4, scene=scene, count=1)
                 finally:
                     owner.stdin.close()
-            after_close = queued.result(timeout=5)
+            winners = [r for r in [queued.result(timeout=6), rival.result(timeout=6)] if r]
+            assert len(winners) == 1, "both routes waited behind MAIN, exactly one must deliver after End"
+            after_close = winners[0]
             spoken_cry.unlink()
             assert after_close and after_close["event"] == "ext_awww_estrus_cry"
             assert after_close["listener"] == "" and trigger() is None
@@ -1126,6 +1155,9 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             else:
                 emit_count()
                 receipt = trigger(phase)
+                if cooldown.exists():
+                    assert receipt is None
+                    receipt = offer_cry(count+1, count, phase, mark="74-6")
             assert receipt and receipt["event"] == "ext_awww_estrus_cry", count
             sounds.append(receipt["speech"])
             cooldown.touch()
@@ -1153,10 +1185,48 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         early_packet(kind="end", seq=21, scene=fresh, count=18)
         assert stage(20, fresh, 18, mark="74-6", mode="hold") == []
         print("PASS 18 distinct confirmed counts with paired callbacks, a delayed sample, two late S6 gaps and closed-state refusal", flush=True)
+        # Replay the 20 observed timestamps, including 12 counts where both native
+        # callbacks exited. Alternate the proposal and native winner on the others.
+        early = dict(early, encounter_id="74-7")
+        early_packet(kind="start", seq=1, set="Tentacle02")
+        offsets = [4.014,43.342,56.561,88.860,101.842,114.265,127.479,140.696,155.183,168.640,
+                   181.996,196.487,208.599,222.343,237.466,249.055,265.579,276.916,290.088,303.303]
+        origin = self.stamp
+        spoken_cry.write_text("Hah - the bell rings again!")
+        for count, offset in enumerate(offsets, 1):
+            self.stamp = origin + round(offset * 1e9)
+            early_packet(kind="sample", seq=count+1, scene=scene, count=count)
+            blocked = count not in (1, 2, 4, 7, 10, 12, 15, 18)
+            if blocked:
+                cooldown.touch()
+            else:
+                cooldown.unlink(missing_ok=True)
+            if count == 2:
+                spoken_cry.write_text("Ohh - by the Nine, the bell rings again!")
+            if count == 3:
+                spoken_cry.unlink()
+            def proposal():
+                return offer_cry(count+1, count, scene, mark="74-7", repeat=count == 2)
+            def native():
+                return trigger(scene, repeat=count == 2)
+            first, second = (native, proposal) if count % 2 else (proposal, native)
+            results = [first(), second(), trigger(scene, event="ext_nsfw_orgasm")]
+            assert sum(r is not None for r in results) == 1, (count, results)
+            assert not blocked or results[0 if count % 2 else 1] is None
+        cooldown.unlink()
+        replay = json.loads(self.sql(state))
+        assert replay['cry_claims'] == list(range(1,21)), replay
+        assert "bell" not in json.dumps(replay).lower() and 1 <= len(replay["recent_cries"]) <= 8
+        print("PASS 20/20 verified counts, 12 blocked pairs, one voice per count and varied speech", flush=True)
         # A verified cry keeps priority even with spontaneous frequency set to zero.
         self.sql("UPDATE general_settings SET value='0' WHERE id='awww_bridge_estrus_reaction_chance'")
         assert self.send(1401, "legacy", ff_packet("sample", "75-2", seq=4, scene=new_pose, count=1)) == (200, CLOSE)
-        outcry = trigger(new_pose, name=ff, answer=lambda token: ff_packet("proof", "75-2", challenge=token))
+        def dynamic_offer(mark):
+            return offer_cry(4, 1, new_pose, mark="75-2", form=-16748253, name=ff,
+                             answer=lambda token: ff_packet("proof", mark, challenge=token))
+        assert dynamic_offer("75-1") is None, "wrong actor proof must not spend a count"
+        outcry = dynamic_offer("75-2")
+        assert trigger(new_pose, name=ff) is None, "no native echo after the independent FF claim"
         assert outcry and outcry["event"] == "ext_awww_estrus_cry" and outcry["listener"] == ""
         print("PASS busy MAIN dropped the stage, long hold fired once, 0% preserved the FF cry", flush=True)
         print("PASS reactions: unaddressed single frame, actor proof, cooldown, late suppression, priority cry once", flush=True)

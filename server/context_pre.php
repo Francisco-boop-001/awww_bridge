@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+// A verified one-breath performance is not a continuation of the chat.
+// Keep the world and character, without feeding prior lines back as examples.
+// These are request-local buffers. Ordinary dialogue and stored history are untouched.
+if (($GLOBALS['gameRequest'][0] ?? null) === 'ext_awww_estrus_cry' && isset($GLOBALS['awww_estrus_cry_source'])) {
+    $GLOBALS['contextDataFull'] = $GLOBALS['contextDataWorld'] ?? [];
+    $GLOBALS['compactHistoryBlock'] = '';
+    $GLOBALS['memoryInjectionCtx'] = [];
+}
+
 try {
     require_once __DIR__ . '/lib/sentence.php';
     require_once __DIR__ . '/lib/core_host.php';

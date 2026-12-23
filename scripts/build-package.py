@@ -62,7 +62,7 @@ def history_only_pex(path):
 
 def estrus_pex(path):
     required = {b"ext_passive_awww_estrus", b"dispatchexternalcommand", b"getagentbyname",
-                b"requestmessageforeligibleactor", b"isactortalking"}
+                b"requestmessageforeligibleactor", b"isactortalking", b"offercry", b"@cry@"}
     return sanitized_pex(path, "AwwwEstrusListener", required, "Estrus listener")
 
 

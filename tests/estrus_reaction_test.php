@@ -70,7 +70,15 @@ declare(strict_types=1);
     $pending = ['stage' => 's2', 'set' => 'tentacle02', 'reaction_at' => 100, 'phase_at' => 104, 'reaction_id' => 'first'];
     $allows = static fn(array $change = [], int $now = 111, array $req = []) =>
         awwwEstrusReactionTimely($change + $pending, $req + $offer, $now);
-    check($allows() && $allows([], 114) && !$allows([], 115), 'stage 1 response at 10.3 seconds may trail stage 2 by at most ten seconds');
+    check($allows() && $allows([], 124) && !$allows([], 125), 'a first response may trail one step by at most 20 seconds');
+    check($allows(['stage' => 's43', 'phase_at' => 108], 122, ['stage' => 's3']),
+        'the observed 22-second response survives 14 seconds into the next normal phase');
+    check($allows(['stage' => 's1'], 135) && !$allows(['stage' => 's1'], 136), '35 seconds is the delivery deadline');
+    $busy = $pending + ['reaction_slot' => 's2'];
+    awwwEstrusInterruptReaction($busy, 122);
+    check(awwwEstrusReturnOpportunity($busy, 'first', 134), 'late preemption can return a same-phase opportunity');
+    $expired = $pending + ['reaction_slot' => 's2'];
+    check(!awwwEstrusReturnOpportunity($expired, 'first', 136), 'expired speech cannot return a new opportunity');
     check(!$allows(['stage' => 's3']) && !$allows(['stage' => 'e1']) && !$allows(['stage' => 's9']),
         'skip, escape and exhaustion cancel delayed reactions');
     check(!$allows(['stage' => 's8'], 111, ['stage' => 's7']) &&

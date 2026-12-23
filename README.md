@@ -1,21 +1,20 @@
 # Awww! to CHIM
 
-## Estrus speech in 0.1.0-dev.21
+## Estrus speech in 0.1.0-dev.22
 
-**Upgrading from dev.20 through CHIM?** Keep the dev.20 Skyrim bridge in MO2. Between encounters, open **Server Plugins**, select **Refresh Plugins**, find **awww_bridge** and choose **Update Live**. Confirm the latest release is **0.1.0-dev.21** before selecting **Update Plugin**.
+**Update both the CHIM plugin and the Skyrim bridge.** Close Skyrim between encounters. With CHIM's web installer, update **awww_bridge** to **0.1.0-dev.22** and replace the existing MO2 bridge with the matching game-only ZIP. If you use Automatic Game Plugin Sync, use the complete ZIP as your single installation source. Keep a single Awww! bridge enabled. The existing ESP and quest are unchanged. No separate mod or change to ShARMAT is required.
 
-For a new installation or a bridge older than dev.20, pair the CHIM web installer with the game-only ZIP in MO2. If you use Automatic Game Plugin Sync, use the complete ZIP as your single installation source. Keep a single Awww! bridge enabled. No separate Estrus patch or change to ShARMAT is required.
-
-- Awww! recognizes an original Estrus cry callback even if ShARMAT applied its generic cooldown. The speaker, encounter, OStim count and playthrough checks still apply. There is one claim per confirmed count. ShARMAT's speech switch still mutes cries. Ordinary scenes keep their normal cooldown.
-- A verified cry can use the companion's own words, from restrained to startled. Awww! preserves one short exclamation of up to eight words. Lines that fail the speech checks get a brief vocal fallback. The server sends one line without a listener or automatic rechat.
+- The Skyrim listener offers speech for each observed positive increase in the OStim count. This works even when ShARMAT ends both native requests during its cooldown. Awww! verifies the speaker, encounter, recorded count and load. Both routes share a single claim per count. The ShARMAT speech switch still mutes cries and ordinary scenes keep their normal cooldown.
+- A verified cry can use the companion's own words, from restrained to startled. The outcry prompt omits chat history and varies the acting cue. Awww! checks up to eight words against the last eight approved spoken cries in the encounter. A repeated phrase can get a short spoken alternative. Unsafe speech gets a vocal fallback. Each line has no listener or automatic rechat.
+- A pending comment has up to 35 seconds to finish. A first attempt can trail one normal forward step by at most 20 seconds. A new count, escape, skipped stage, end or changed identity cancels stale speech.
 - Stage comments use words. After 30 seconds, sustained stages 4 and 6 can get another opportunity in a quiet gap, at most once per 30 seconds. The short sets wait for a gap in stage 6. Stage 8 stays quiet. A fresh observation is required. A pose change within one phase does not restart its timer.
 - If a dialogue turn or cry interrupts a comment, the bridge can retry once from current facts during that same phase. A new phase or the end of the encounter discards the retry. No old dialogue is queued. A cry has priority. Closely spaced events can still leave no gap for a comment.
 
 In CHIM open the Awww! plugin page. Under **Record Estrus encounters**, set **Spontaneous reaction chance** (0–100%, default 60%) and **Time between spontaneous reactions** (1–86400 seconds, default 25). Click **Save Estrus settings**. A chance of 0% silences optional comments. Recording and cries retain their own settings.
 
-Each accepted generation can use a model and voice request. More verified cries can cost more than in dev.19. Awww! checks both subtitles and speech against the last three comments in this encounter. A lost probability roll stays spent. Playback that has already reached Skyrim cannot be recalled.
+Each accepted generation can use a model and voice request. Recovering previously missed cries can increase provider usage. Wording checks make no extra model calls. Awww! checks both subtitles and speech against the last three comments in this encounter. A lost probability roll stays spent. Playback that has already reached Skyrim cannot be recalled.
 
-See [the disposable gameplay check](docs/checks/acceptance-estrus.md#spoken-outcries-in-010-dev21).
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#independent-outcries-in-010-dev22).
 
 ## Combined FF actor candidate 0.1.0-dev.16
 

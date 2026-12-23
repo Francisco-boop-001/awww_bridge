@@ -21,20 +21,8 @@ if (in_array($type, ['ext_nsfw_npc_orgasm', 'ext_nsfw_orgasm', 'ext_awww_estrus_
     if ($event === null || !awwwEstrusEnabled()) {
         return;
     }
-    awwwEstrusSignalCry();
-    try {
-        // Confirm the count while it is fresh, before CHIM waits for MAIN.
-        $prepared = awwwEstrusPrepareCry($GLOBALS['db'], $gameRequest, $event, $_GET['profile'] ?? null);
-        if ($prepared !== null && chimInteractionAllowed() && awwwEstrusWaitForMain()) {
-            // We hold the normal MAIN lock. Core still owns its regular release.
-            $GLOBALS['external_fast_commands'][] = AWWW_ESTRUS_CRY_EVENT;
-            $GLOBALS['awww_estrus_cry_event'] = $prepared;
-            $gameRequest[0] = AWWW_ESTRUS_CRY_EVENT;
-            $gameRequest[3] = '';
-            return;
-        }
-    } catch (Throwable) {
-        error_log('awww_bridge estrus_cry_intake_error');
+    if (awwwEstrusRouteCry($gameRequest, $event)) {
+        return;
     }
     terminate();
     exit;
@@ -53,6 +41,13 @@ if (is_string($type) && strcasecmp($type, 'ext_passive_awww_estrus') === 0) {
             if (is_string($body) && !str_starts_with(ltrim($body), '{') && stripos($body, 'awww_suggestion@') !== false) {
                 require_once __DIR__ . '/lib/estrus_reaction.php';
                 $offer = awwwEstrusReactionParse($body);
+                if (!empty($offer['cry'])) {
+                    if (awwwEstrusRouteCry($gameRequest, $offer)) {
+                        return;
+                    }
+                    terminate();
+                    exit;
+                }
                 $prepared = $offer === null ? null : awwwEstrusPrepareReaction($db, $gameRequest, $offer);
                 if ($prepared !== null) {
                     $GLOBALS['external_fast_commands'][] = AWWW_ESTRUS_REACTION_EVENT;

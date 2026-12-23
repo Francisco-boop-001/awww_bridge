@@ -10,6 +10,7 @@ String targetName
 String expectedPrefix
 String latestScene
 Int highestCount = -1
+Float positiveAt = -10.0
 Bool escapeObserved
 Float recoverAfter
 Float reactionDue
@@ -88,6 +89,7 @@ Function ClearEncounter(Bool keepQueued = False)
     expectedPrefix = ""
     latestScene = ""
     highestCount = -1
+    positiveAt = -10.0
     eventSequence = 0
     startSubmitted = False
     closingEncounter = ""
@@ -280,15 +282,7 @@ Function SubmitClose(String closing)
         Return
     EndIf
     sendingClose = True
-    String facts = ObservedFacts()
-    If escapeObserved
-        facts += ",\"escape_started\":true"
-    EndIf
-    String payload = BuildPacket(closing, "end", facts)
-    If encounter != closing
-        Return
-    EndIf
-    SendPacket(payload)
+    Emit(closing, "end", latestScene, highestCount)
     If encounter == closing
         ClearEncounter(True)
         StartQueuedEncounter()
@@ -388,12 +382,26 @@ Function SampleThread()
         Return
     EndIf
     RecordScene(scene)
+    Bool newCry = count > 0 && count > highestCount
+    If newCry
+        positiveAt = Utility.GetCurrentRealTime()
+    EndIf
     If count > highestCount
         highestCount = count
     EndIf
-    Emit(sampling, "sample", ObservedFacts())
+    Emit(sampling, "sample", scene, highestCount, newCry)
     If encounter == sampling && scene == latestScene && count == highestCount && closingEncounter == "" && recoverAfter == 0.0
         ScheduleReaction(scene)
+    EndIf
+EndFunction
+
+; ShARMAT can close both native callbacks. Offer exactly the observed count
+; on a separate non-interrupting stream. The passive sample remains authoritative.
+Function OfferCry(Actor who, String name, String expected, Int sequence, Int count, String scene)
+    String msg = "awww_suggestion@" + expected + "@" + who.GetFormID() + "@" + sequence + "@" + count + "@" + scene + "@cry@" + name
+    ; A just-completed encounter can still have a verified cry in flight.
+    If CanSend() && AIAgentFunctions.getAgentByName(name) == who && ReadActorMark(who) == expected
+        AIAgentFunctions.requestMessageForEligibleActor(msg, "ext_passive_awww_estrus", name)
     EndIf
 EndFunction
 
@@ -479,7 +487,7 @@ Function OfferReaction(String expected)
     ; passive intake a head start. A later check will use its new sequence.
     If mode == "hold" && sequence == reactionCheckSeq
         If expected == encounter && sequence == eventSequence && closingEncounter == ""
-            Emit(expected, "sample", ObservedFacts())
+            Emit(expected, "sample", scene, count)
         EndIf
         Return
     EndIf
@@ -505,13 +513,13 @@ Function RecordScene(String scene)
     EndIf
 EndFunction
 
-String Function ObservedFacts()
+String Function SampleFacts(String scene, Int count)
     String facts = ""
-    If latestScene != ""
-        facts += ",\"scene\":\"" + latestScene + "\""
+    If scene != ""
+        facts += ",\"scene\":\"" + scene + "\""
     EndIf
-    If highestCount >= 0
-        facts += ",\"count\":" + highestCount
+    If count >= 0
+        facts += ",\"count\":" + count
     EndIf
     Return facts
 EndFunction
@@ -607,13 +615,32 @@ Bool Function SafeWireString(String value, Int limit) Global
     Return True
 EndFunction
 
-Function Emit(String expectedEncounter, String kind, String facts)
-    If CanSend()
-        SendPacket(BuildPacket(expectedEncounter, kind, facts))
+Function Emit(String expectedEncounter, String kind, String scene, Int count, Bool newCry = False)
+    If !CanSend() || encounter != expectedEncounter
+        Return
+    EndIf
+    Actor who = targetActor
+    String speaker = targetName
+    ; A newer pose or End may reach CHIM first. During the same short window,
+    ; offer each competing packet. Only the first stored count tuple can speak.
+    Float age = Utility.GetCurrentRealTime() - positiveAt
+    Bool offer = count > 0 && (newCry || (age >= 0.0 && age <= 3.0))
+    String facts = SampleFacts(scene, count)
+    If kind == "end" && escapeObserved
+        facts += ",\"escape_started\":true"
+    EndIf
+    Int[] receipt = new Int[1]
+    String payload = BuildPacket(expectedEncounter, kind, facts, receipt)
+    If payload == "" || encounter != expectedEncounter
+        Return
+    EndIf
+    SendPacket(payload)
+    If offer && receipt[0] > 0
+        OfferCry(who, speaker, expectedEncounter, receipt[0], count, scene)
     EndIf
 EndFunction
 
-String Function BuildPacket(String expectedEncounter, String kind, String facts)
+String Function BuildPacket(String expectedEncounter, String kind, String facts, Int[] receipt = None)
     Actor who = targetActor
     String name = targetName
     If who == None || encounter != expectedEncounter || (closingEncounter != "" && kind == "sample")
@@ -621,6 +648,9 @@ String Function BuildPacket(String expectedEncounter, String kind, String facts)
     EndIf
     eventSequence += 1
     Int sequence = eventSequence
+    If receipt != None
+        receipt[0] = sequence
+    EndIf
     Int formId = who.GetFormID()
     Int version = 1
     String identity = ""

@@ -120,11 +120,22 @@ $finish = Get-PapyrusBody 'Function' 'SubmitClose'
 Assert-Bridge ($close -match '(?s)closingEncounter = closing.*If startSubmitted.*SubmitClose\(closing\)' -and
     $actorStart -match '(?s)SendPacket\(payload\).*startSubmitted = True.*closingEncounter == starting.*SubmitClose\(starting\)' -and
     $update -match '(?s)OwnsThread\(\).*closingEncounter != "".*ClearEncounter\(\)') 'Send a queued terminal packet after start and protect it from recovery'
-Assert-Bridge ($finish -match '(?s)BuildPacket\(closing,\s*"end",\s*facts\).*encounter != closing.*SendPacket\(payload\).*encounter == closing.*ClearEncounter\(True\).*StartQueuedEncounter\(\)') 'Hand off the single verified terminal before clearing and binding a successor'
+Assert-Bridge ($finish -match '(?s)Emit\(closing, "end", latestScene, highestCount\).*encounter == closing.*ClearEncounter\(True\).*StartQueuedEncounter\(\)') 'Hand off the single verified terminal before clearing and binding a successor'
 $queued = Get-PapyrusBody 'Function' 'StartQueuedEncounter'
 Assert-Bridge ($actorStart -match '(?s)If closingEncounter != "".*queuedActor = who\s+Return\s+EndIf.*ClearEncounter\(\)' -and
     $queued -match '(?s)Actor who = queuedActor.*queuedActor = None.*StartEncounter\(who, sceneType, setNumber\)') 'A back-to-back start on a second actor waits for the original close and then rechecks OStim ownership'
 $sample = Get-PapyrusBody 'Function' 'SampleThread'
+$emit = Get-PapyrusBody 'Function' 'Emit'
+Assert-Bridge ($sample -match '(?s)count > 0 && count > highestCount.*positiveAt = .*highestCount = count.*Emit\(sampling, "sample", scene, highestCount, newCry\)' -and
+    $offer -match 'Emit\(expected, "sample", scene, count\)' -and
+    $emit -match '(?s)count > 0.*newCry.*age >= 0\.0 && age <= 3\.0' -and
+    (Get-PapyrusBody 'Function' 'ClearEncounter') -match 'positiveAt = -10\.0') 'A competing pose or close may offer the same positive count only in its three-second window'
+Assert-Bridge ($emit -match '(?s)SampleFacts\(scene, count\).*escapeObserved.*BuildPacket\(.*receipt\).*encounter != expectedEncounter.*SendPacket\(payload\).*OfferCry\(who, speaker, expectedEncounter, receipt\[0\], count, scene\)' -and
+    $emit -notmatch 'OfferCry\([^\r\n]*eventSequence' -and
+    (Get-PapyrusBody 'Function' 'BuildPacket') -match 'receipt\[0\] = sequence') 'Offer must reuse the local passive sequence even across another pose or End'
+$cry = Get-PapyrusBody 'Function' 'OfferCry'
+Assert-Bridge ($cry -match '(?s)awww_suggestion@.*@cry@.*getAgentByName.*ReadActorMark.*requestMessageForEligibleActor' -and
+    $cry -match 'ext_passive_awww_estrus' -and $cry -notmatch 'isActorTalking|IsInDialogueWithPlayer|reactionDue') 'Cry offers are actor-bound and independent of optional stage and dialogue gates'
 Assert-Bridge ($sample -match '(?is)If !OwnsThread\(\) \|\| encounter != sampling\s+Return\s+EndIf') 'A late sample must preserve the identity used by the queued teardown'
 $dispatch = Get-PapyrusBody 'Function' 'DispatchExternalCommand'
 Assert-Bridge ($dispatch -match 'ExtCmdAwwwEstrusListener_Proof' -and

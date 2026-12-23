@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current build is [0.1.0-dev.21](#spoken-outcries-in-010-dev21). Earlier sections record the checks for each build.
+The current build is [0.1.0-dev.22](#independent-outcries-in-010-dev22). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -184,3 +184,14 @@ When upgrading from dev.20 via the web interface, keep the existing game bridge 
 3. Compare a regular stage comment and an ordinary OStim interaction. The eight-word limit applies only to the Awww! outcry.
 
 The isolated replay checks the text sent for synthesis, subtitles and history. Actual delivery, voice inflection and timing need a gameplay check.
+
+## Independent outcries in 0.1.0-dev.22
+
+Update the server and game-only ZIP together between sessions. Use the existing ESP and one Awww! installation. The new listener uses the same non-interrupting eligible-actor stream as stage offers. The passive count is still authoritative. An offer alone cannot increment it. Within three seconds, a competing pose or terminal packet may carry the first positive observation. Only the sequence and pose that first recorded the new count can authorize the independent offer.
+
+1. Use a disposable save with one uniquely managed companion. Confirm the server reports dev.22 and MO2 resolves the listener from this version. Enable encounter recording and ShARMAT speech. Check two positive count changes less than 30 seconds apart. Confirm at most one unaddressed voice and subtitle per change even when both native callbacks stop at the ShARMAT cooldown. Check that the new offer can also lose to a native callback without producing an echo.
+2. Listen for short spoken reactions with different wording. Confirm a repeated phrase cannot feed the next outcry through chat history. Speak normally afterward and confirm normal conversation history is still present. The bridge keeps word fingerprints for the last eight approved spoken cries in this encounter. Contractions can produce multiple tokens. It makes no extra model call to vary wording.
+3. With stage frequency temporarily at 100%, check a first S3 response delivered 22 seconds after acceptance and 14 seconds into S4. The new limits are 35 seconds overall and 20 seconds into one ordinary forward transition. Supersede a pending comment with a count, escape or end and verify silence from that comment. A deferred opportunity stays in its original phase.
+4. Hold another dialogue turn, then confirm the verified cry can wait. Repeat at 0% stage frequency and with ShARMAT speech muted. Confirm mute suppresses both routes while recording continues. Check ordinary OStim cooldown, a second actor, and a reload. Verify no stale offers, prompt context or reused speech from the old load. Restore the prior settings.
+
+The transport fixture simulates ShARMAT's early exit and replays 20 count changes, including 12 with both native callbacks blocked. It substitutes the model and voice provider. It cannot prove actual Papyrus scheduling, speech latency or audible playback.

@@ -10,7 +10,7 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-dev.21"
+VERSION = "0.1.0-dev.22"
 SERVER_FILES = {
     "manifest.json", "preprocessing.php", "prerequest.php", "prompts.php", "context_pre.php", "index.php",
     "lib/payload.php", "lib/sentence.php", "lib/memory.php", "lib/intake.php",
@@ -27,6 +27,7 @@ PEX_SYMBOLS = (b"AwwwCHIMBridge", b"AIAgentFunctions", b"logMessage")
 ESTRUS_SYMBOLS = (
     b"AwwwEstrusListener", b"AIAgentFunctions", b"logMessage", b"ext_passive_awww_estrus",
     b"DispatchExternalCommand", b"getAgentByName", b"requestMessageForEligibleActor", b"isActorTalking",
+    b"OfferCry", b"@cry@",
 )
 IDENTITY_SYMBOLS = (b"AwwwActorIdentity", b"AIAgentFunctions", b"logMessage", b"DispatchExternalCommand", b"getAgentByName", b"awww_scene")
 PEX_TAIL = b"\0\0\0\0\0"

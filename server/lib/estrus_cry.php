@@ -95,6 +95,27 @@ function awwwEstrusCryBeforeClose(array $encounter, int $stamp): bool
     return is_int($end) && $stamp - $end <= AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS;
 }
 
+// Both transports must pass the same lock, identity proof and atomic count claim.
+function awwwEstrusRouteCry(array &$gameRequest, array $event): bool
+{
+    awwwEstrusSignalCry();
+    try {
+        // Confirm the count while it is fresh, before CHIM waits for MAIN.
+        $prepared = awwwEstrusPrepareCry($GLOBALS['db'], $gameRequest, $event, $_GET['profile'] ?? null);
+        if ($prepared !== null && chimInteractionAllowed() && awwwEstrusWaitForMain()) {
+            // We hold the normal MAIN lock. Core still owns its regular release.
+            $GLOBALS['external_fast_commands'][] = AWWW_ESTRUS_CRY_EVENT;
+            $GLOBALS['awww_estrus_cry_event'] = $prepared;
+            $gameRequest[0] = AWWW_ESTRUS_CRY_EVENT;
+            $gameRequest[3] = '';
+            return true;
+        }
+    } catch (Throwable) {
+        error_log('awww_bridge estrus_cry_intake_error');
+    }
+    return false;
+}
+
 function awwwEstrusPrepareCry(
     object $db,
     array $request,
@@ -113,6 +134,10 @@ function awwwEstrusPrepareCry(
         return null;
     }
 
+    $exact = !empty($event['cry']);
+    if ($exact && ($event['count'] < 1 || $event['count'] > 2147483647)) {
+        return null;
+    }
     $cancelRetried = false;
     $possibleDuplicate = false;
     $start = hrtime(true);
@@ -131,6 +156,29 @@ function awwwEstrusPrepareCry(
             $count = $encounter['count'] ?? 0;
             $countStamp = $encounter['count_ts'] ?? 0;
             $gap = abs($countStamp - $stamp);
+            if ($exact) {
+                // Unlike a native callback, a listener offer names its exact
+                // sample. Never infer a neighbouring count or create evidence.
+                if ($view['ref'] !== $event['ref'] || $encounter['id'] !== $event['id'] ||
+                    $count > $event['count'] || awwwEstrusCryWasClaimed($encounter, $event['count'])) {
+                    return null;
+                }
+                if ($count === $event['count']) {
+                    if (($encounter['count_seq'] ?? null) !== $event['seq'] ||
+                        ($encounter['count_stage'] ?? null) !== $event['stage'] ||
+                        $gap > AWWW_ESTRUS_CRY_SAMPLE_SKEW_NS || !is_int($encounter['count_at'] ?? null) ||
+                        abs($receivedAt - $encounter['count_at']) > AWWW_ESTRUS_CRY_MAX_AGE_SECONDS) {
+                        return null;
+                    }
+                    return ['name' => $name, 'scope' => $scope, 'stamp' => $stamp, 'key' => $view['key'], 'count' => $count];
+                }
+                if (!$view['active'] || $encounter['seq'] >= $event['seq'] ||
+                    hrtime(true) >= $deadline || connection_aborted()) {
+                    return null;
+                }
+                usleep(50000);
+                continue;
+            }
             $previousStamp = $encounter['previous_count_ts'] ?? null;
             // An older callback may still be waiting for MAIN. If this stamp
             // trails its sample, allow a closer sample to arrive before choosing.
@@ -291,7 +339,61 @@ function awwwEstrusClaimCry(
         if (awwwEstrusCurrentScope($db, $request[1]) !== $scope) {
             return null;
         }
-        return ['source' => awwwEstrusSource($encounter['set']), 'ended' => !$view['active']];
+        return ['source' => awwwEstrusSource($encounter['set']), 'ended' => !$view['active'],
+            'recent' => $encounter['recent_cries'] ?? []];
     }
     return null;
+}
+
+// Refresh the claim before synthesis and again at the wire. A later count
+// or End may move the claim, but another actor, encounter or load cannot use it.
+function awwwEstrusClaimView(array $prepared): ?array
+{
+    try {
+        $db = $GLOBALS['db'];
+        $scope = $prepared['scope'];
+        $name = $prepared['name'];
+        if (($GLOBALS['HERIKA_NAME'] ?? null) !== $name || ($_GET['profile'] ?? null) !== md5($name) ||
+            connection_aborted() || !chimInteractionAllowed() || !awwwEstrusEnabled() ||
+            awwwEstrusCurrentScope($db, (string) $prepared['stamp']) !== $scope) {
+            return null;
+        }
+        $npc = awwwEstrusNpc($db, $name);
+        $view = awwwEstrusCrySnapshot($npc, $scope, $name);
+        if (($view['key'] ?? null) !== $prepared['key'] ||
+            ($view['encounter']['cry_stamps'][$prepared['count']] ?? null) !== $prepared['stamp']) {
+            return null;
+        }
+        return $view + ['npc' => $npc];
+    } catch (Throwable) {
+        return null;
+    }
+}
+
+function awwwEstrusApproveCry(array $prepared, #[SensitiveParameter] string $line): bool
+{
+    for ($attempt = 0; $attempt < 2; ++$attempt) {
+        $view = awwwEstrusClaimView($prepared);
+        if ($view === null) {
+            return false;
+        }
+        if (awwwEstrusVocalization($line)) {
+            return true;
+        }
+        try {
+            $state = $view['state'];
+            $slot = $view['active'] ? 'active' : 'completed';
+            $recent = $state[$slot]['recent_cries'] ?? [];
+            $recent[] = awwwEstrusReactionSignature($line);
+            $state[$slot]['recent_cries'] = array_slice($recent, -8);
+            if (awwwEstrusCommit($GLOBALS['db'], $view['npc'], $state, $prepared['scope']['init_id'] ?? null) !== 'conflict') {
+                return true;
+            }
+        } catch (Throwable) {
+            // Optional wording history cannot cost a verified cry.
+            error_log('awww_bridge estrus_cry_wording_unconfirmed');
+            return true;
+        }
+    }
+    return awwwEstrusClaimView($prepared) !== null;
 }

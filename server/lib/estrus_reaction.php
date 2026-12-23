@@ -10,7 +10,7 @@ const AWWW_ESTRUS_REACTION_EVENT = 'ext_awww_estrus_reaction';
 function awwwEstrusReactionParse(#[SensitiveParameter] mixed $body): ?array
 {
     if (!is_string($body) || strlen($body) > 768 ||
-        !preg_match('/\A(?:\(Context[^)]*\)\s*[^:]+:)?awww_suggestion@([1-9]\d{0,9}-[1-9]\d{0,9})@(-?\d{1,10})@([1-9]\d{0,9})@(\d{1,10})@([a-z0-9_]{1,48})@(entry|retry|hold)@(.+)\z/i', trim($body), $m)) {
+        !preg_match('/\A(?:\(Context[^)]*\)\s*[^:]+:)?awww_suggestion@([1-9]\d{0,9}-[1-9]\d{0,9})@(-?\d{1,10})@([1-9]\d{0,9})@(\d{1,10})@([a-z0-9_]{1,48})@(entry|retry|hold|cry)@(.+)\z/i', trim($body), $m)) {
         return null;
     }
     $form = (int) $m[2];
@@ -20,7 +20,7 @@ function awwwEstrusReactionParse(#[SensitiveParameter] mixed $body): ?array
     }
     return ['id' => $m[1], 'ref' => sprintf('%08X', $form & 0xffffffff), 'seq' => (int) $m[3],
         'count' => (int) $m[4], 'set' => $scene[0], 'stage' => $scene[1], 'hold' => strtolower($m[6]) === 'hold',
-        'retry' => strtolower($m[6]) === 'retry', 'name' => $m[7]];
+        'retry' => strtolower($m[6]) === 'retry', 'cry' => strtolower($m[6]) === 'cry', 'name' => $m[7]];
 }
 
 function awwwEstrusDeferredSlot(array $active, int $now): ?string
@@ -84,7 +84,7 @@ function awwwEstrusReactionWins(int $chance, int $roll): bool
 function awwwEstrusReactionTimely(array $active, array $offer, int $now): bool
 {
     $age = $now - ($active['reaction_at'] ?? 0);
-    if (!isset($active['reaction_id']) || $active['reaction_id'] !== $offer['reaction_id'] || $age < 0 || $age > 20) {
+    if (!isset($active['reaction_id']) || $active['reaction_id'] !== $offer['reaction_id'] || $age < 0 || $age > AWWW_ESTRUS_REACTION_LIFETIME) {
         return false;
     }
     $stage = $active['stage'] ?? '';
@@ -92,7 +92,7 @@ function awwwEstrusReactionTimely(array $active, array $offer, int $now): bool
         return true;
     }
     $sinceStep = $now - ($active['phase_at'] ?? 0);
-    return empty($offer['deferred']) && $sinceStep >= 0 && $sinceStep <= 10 &&
+    return empty($offer['deferred']) && $sinceStep >= 0 && $sinceStep <= AWWW_ESTRUS_STEP_GRACE &&
         awwwEstrusNextPhase($active['set'], $offer['stage'], $stage);
 }
 

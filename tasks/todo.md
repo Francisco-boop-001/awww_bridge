@@ -114,3 +114,20 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - The original filter replaced all four short spoken examples. The revised cue requests the character's own words, from restrained to startled. The transformer keeps a single unaddressed exclamation of up to eight words. Unusable text still has a short vocal fallback.
 - The full offline CHIM probe passed with immediate and delayed spoken lines. The final name check distinguishes a player's first name from letters inside other words. Rechecked the speech path after that change with the isolated CHIM fixture, including one speech frame per verified count and no automatic rechat.
 - Passed 441 PHP checks, 17 file lint checks, 63 PostgreSQL checks, 31 settings checks, three ESP and packaging tests and three Papyrus contracts. Standalone checks needed the usual CHIM initialization and settings rows plus a valid private socket path. No live server, model or voice provider was used. No release or installation.
+
+## Awww! dev.22 — independent cries, timely comments and varied speech
+
+- [x] Trace the actual ShARMAT exit and CHIM ordering. Reproduce missed counts, late speech and repeated wording.
+- [x] Route verified outcries independently inside Awww! with one claim per count, respecting identity, mute, close and ordinary scenes.
+- [x] Accommodate the observed stage delay without reviving obsolete lines. Keep cry priority.
+- [x] Preserve spoken words while preventing repeated cry wording from feeding the next response.
+- [x] Build dev.22, verify the offline artifacts and run the CHIM transport, identity and packaging checks.
+- [x] Obtain an independent adversarial review, fix and retest confirmed findings, repeat to clearance and document limits.
+
+### Review
+
+- Reproduced the missing cooldown route, the rejected 22-second line 14 seconds into S4 and the repeated wording on dev.21. The early-exit fixture, exact count proposal and the guarded delivery path now pass. The 20-count replay had one unaddressed frame per count, including 12 blocked pairs. The separate 18-count replay passed. The busy-dialogue race let one of the two requests speak after close.
+- The first independent review found the shared sequence race, stale speech after an identity or load change and short echoes. The second found a later packet could carry the first confirmed count. Fixed and tested both orders of a pose change and End. The third review cleared the rebuilt ZIP with no remaining objections.
+- Passed 450 PHP checks, 17 PHP file lints, 77 private PostgreSQL checks, 31 settings checks, three ESP and packaging tests and three Papyrus contracts. A separate packaged voice test retained only the first repeated image in 16 runs of eight related lines. The pinned HTTP replay used the same server package as the final build. Its model and voice outputs were simulated.
+- Caprica compiled the three scripts with the existing event warnings. The only game runtime change is the listener. Champollion's high-level decompiler still stopped in StartEncounter. Disassembly confirmed the compiled sample, close, three-second limit, sequence receipt and eligible-actor offer. The server archive, catalog and all 18 files matched the checkout. Full ZIP SHA-256 is 4366b16b7a424c78a655e08744442db2862686965ce8af8474faaa92952dd00c. Server package SHA-256 is 38c1e89f2491b7d4e63fb4abd2dcea78797354cc379d9ea163f949ee8cd60be3.
+- This is a local build. No publication, installation or live test. Update the MO2 listener and CHIM plugin together. Verify actual scheduling, provider latency and audible playback in a disposable game session.
