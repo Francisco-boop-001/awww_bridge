@@ -144,13 +144,12 @@ final class AwwwBridgePlugin implements PluginInterface
         }
         $data = $context->npcData($characterId);
         $memory = self::memory($data);
-        // The event id makes a second delivery of the same event harmless. An older save starts a new count.
-        if ($memory !== null && $memory['last_event_id'] === $event->eventId) {
+        // npcData() already rewinds with a loaded save. A repeat or late delivery of an event older than the
+        // memory is skipped instead of starting a new count.
+        if ($memory !== null && ($memory['last_event_id'] === $event->eventId || $memory['last_gamets'] > $event->gamets)) {
             return;
         }
-        if ($memory === null || $memory['last_gamets'] > $event->gamets) {
-            $memory = ['scenes' => 0];
-        }
+        $memory ??= ['scenes' => 0];
         $data['memory'] = [
             'scenes' => $memory['scenes'] < PHP_INT_MAX ? $memory['scenes'] + 1 : PHP_INT_MAX,
             'last_end' => $scene['end'],
