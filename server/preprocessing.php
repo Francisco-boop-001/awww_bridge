@@ -50,6 +50,8 @@ if (is_string($type) && strcasecmp($type, 'ext_passive_awww_estrus') === 0) {
                 }
                 $prepared = $offer === null ? null : awwwEstrusPrepareReaction($db, $gameRequest, $offer);
                 if ($prepared !== null) {
+                    // Let an ordinary dialogue turn pay for any profile generation.
+                    $GLOBALS['AUTOFILL_CUSTOM_PROFILES'] = false;
                     $GLOBALS['external_fast_commands'][] = AWWW_ESTRUS_REACTION_EVENT;
                     $GLOBALS['awww_estrus_offer'] = $prepared;
                     $gameRequest[0] = AWWW_ESTRUS_REACTION_EVENT;

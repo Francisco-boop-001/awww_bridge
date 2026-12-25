@@ -46,7 +46,7 @@ function awwwEstrusReactionSlot(array $active, bool $hold, int $now, int $cooldo
         (isset($active['reaction_at']) && $now - $active['reaction_at'] < $cooldown)) {
         return null;
     }
-    // The file lock also covers generation, streaming, and any wait for MAIN.
+    // The count ticket covers synthesis after the ingress signal clears.
     // Mute or a missing callback must not silence the rest of the encounter.
     $count = $active['count'] ?? 0;
     $quiet = awwwEstrusCryWasClaimed($active, $count) ? 5 : AWWW_ESTRUS_CRY_MAX_AGE_SECONDS;
@@ -102,6 +102,7 @@ function awwwEstrusReactionView(object $db, array $offer, bool $sending = false)
 {
     $name = $offer['name'];
     if (connection_aborted() || !chimInteractionAllowed() || !awwwEstrusEnabled() || !awwwEstrusCryIdle() ||
+        ($sending && awwwEstrusReactionChance() === 0) ||
         ($_GET['profile'] ?? null) !== md5($name) || awwwEstrusCurrentScope($db, $offer['ts']) !== $offer['scope']) {
         return null;
     }
@@ -115,10 +116,22 @@ function awwwEstrusReactionView(object $db, array $offer, bool $sending = false)
         ($active['count'] ?? null) !== $offer['count'] || ($active['started_ts'] ?? PHP_INT_MAX) > (int) $offer['ts']) {
         return null;
     }
+    if ($offer['count'] > 0 && awwwEstrusCryFresh($active, time()) &&
+        awwwEstrusVoiceBusy($db, awwwEstrusVoiceGroup($offer['scope'], $view['key']), $offer['count'])) {
+        return null;
+    }
     if ($sending) {
         return awwwEstrusReactionTimely($active, $offer, time()) ? $view + ['npc' => $npc] : null;
     }
     if ($active['seq'] !== $offer['seq'] || $active['stage'] !== $offer['stage'] || $active['gamets'] > $offer['gamets']) {
+        return null;
+    }
+    // A canceled or expired generation can still be waiting on its provider.
+    // Respect only a live worker whose original line could still be spoken.
+    $id = $active['reaction_id'] ?? null;
+    if (is_string($id) && isset($active['reaction_origin']) &&
+        awwwEstrusReactionTimely($active, $active['reaction_origin'] + ['reaction_id' => $id], time()) &&
+        awwwEstrusVoiceBusy($db, 'awww-reaction:' . $id, 0)) {
         return null;
     }
     $slot = awwwEstrusReactionSlot($active, $offer['hold'], time(),
@@ -151,10 +164,9 @@ function awwwEstrusPrepareReaction(object $db, array $request, array $offer): ?a
         !awwwEstrusRequestProof($offer['name'], $ref, $scope, $mark, $actorId, $npcId)) {
         return null;
     }
-    // Serialize only optional generations for the lifetime of this request.
-    // Ordinary dialogue and cries never acquire this semaphore.
-    $skip = static fn(): bool => false;
-    if (!SemaphoreWait('AWWW_ESTRUS_REACTION', 0, 1, $skip) || !SemaphoreWait('MAIN', 0, 1, $skip)) {
+    // Serialize admission under MAIN. The token ticket below covers
+    // generation after prerequest releases MAIN, including short holds.
+    if (!SemaphoreWait('MAIN', 0, 1, static fn(): bool => false)) {
         return null;
     }
     $view = awwwEstrusReactionView($db, $offer);
@@ -178,12 +190,20 @@ function awwwEstrusPrepareReaction(object $db, array $request, array $offer): ?a
         }
         $state['active']['reaction_at'] = $now;
         $state['active']['reaction_id'] = $offer['reaction_id'] = bin2hex(random_bytes(8));
+        $state['active']['reaction_origin'] = ['stage' => $offer['stage'], 'deferred' => $deferred];
+        if (!awwwEstrusVoiceTicket($db, 'awww-reaction:' . $offer['reaction_id'], 0)) {
+            return null;
+        }
     }
     // A losing roll still consumes this opportunity. On any concurrent update
     // yield without retrying, particularly to a passive count or terminal.
     if (awwwEstrusCommit($db, $view['npc'], $state, $scope['init_id'] ?? null) !== 'applied' || !$speak) {
         return null;
     }
+    // A full model turn can exceed a complete gap between consecutive
+    // counts. Keep normal dialogue for entries and for quieter holds.
+    $offer['quick'] = $offer['hold'] && $offer['count'] > 0 &&
+        $now - ($view['encounter']['count_at'] ?? 0) <= 30;
     $offer['deferred'] = $deferred;
     $offer['recent'] = awwwEstrusRecentSignatures($view['encounter']);
     return $offer;

@@ -131,3 +131,17 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - Passed 450 PHP checks, 17 PHP file lints, 77 private PostgreSQL checks, 31 settings checks, three ESP and packaging tests and three Papyrus contracts. A separate packaged voice test retained only the first repeated image in 16 runs of eight related lines. The pinned HTTP replay used the same server package as the final build. Its model and voice outputs were simulated.
 - Caprica compiled the three scripts with the existing event warnings. The only game runtime change is the listener. Champollion's high-level decompiler still stopped in StartEncounter. Disassembly confirmed the compiled sample, close, three-second limit, sequence receipt and eligible-actor offer. The server archive, catalog and all 18 files matched the checkout. Full ZIP SHA-256 is 4366b16b7a424c78a655e08744442db2862686965ce8af8474faaa92952dd00c. Server package SHA-256 is 38c1e89f2491b7d4e63fb4abd2dcea78797354cc379d9ea163f949ee8cd60be3.
 - This is a local build. No publication, installation or live test. Update the MO2 listener and CHIM plugin together. Verify actual scheduling, provider latency and audible playback in a disposable game session.
+
+## dev.23 ordered cries and stage opportunities
+
+- [x] Reproduce the delayed and out-of-order cries and missed stage opportunities offline using the Rikke timings.
+- [x] Bound cry delivery, enforce order, and protect eligible stage comments without delaying cries. Keep actor, encounter, settings and audience checks.
+- [x] Build dev.23, verify the extracted extension and unchanged game files, then resolve independent adversarial findings and retest.
+
+### Review
+
+- The dev.22 ledger allowed a lower count after a higher one. Ordinary dialogue contention and long generations also kept the signal busy across the gaps. The updated bridge uses verified count tickets, short voiced lines and a 15-second delivery deadline. Rapid sustained holds use local English wording. Entries and quieter holds retain the model.
+- The first adversarial pass found a real reverse-order race after 3 seconds, canceled lines entering history, and integration risks around profile generation, mute changes, animations and provider stalls. Reproduced the 4.1-second loss and the expired provider blocking a hold. Added fresh delivery checks and bounded the time that a voice can block other work.
+- The second pass found canceled model calls still blocked fresh comments. Reproduced it, replaced the lifetime semaphore with a ticket for the current reaction, and tested replacement while the old request remained blocked. The third pass cleared the package with no objections.
+- The final extracted package passed the full private HTTP probe including 12 ordered cries and five selected eligible comments at 100%, plus the 18- and 20-count replays. Passed 475 PHP checks, 18 PHP file lints, 80 private actor checks, 31 settings checks, three Papyrus contracts and three Python package and ESP tests. All 19 server files matched the checkout and all five Skyrim binaries matched the published dev.22 game ZIP.
+- Server package SHA-256 b013ac4d72282795f2dcf86e600afcbcb9ad2348ee43a2529717f514f9b06269. The local candidate has not been published or installed. The live game and server were untouched. Actual voice timing and playback require a game test.
