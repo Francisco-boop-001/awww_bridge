@@ -3,7 +3,7 @@
   "id": "awww-bridge",
   "name": "Awww! to CHIM",
   "version": "0.1.0-dev.22",
-  "description": "Records completed Awww! scenes in CHIM history and gives the touched NPC a small memory of them.",
+  "description": "Records completed Awww! scenes in CHIM history and gives the touched NPC a small memory of them. Optionally follows Estrus encounters with outcries and stage reactions.",
   "authors": [{"name": "Francisco-boop-001", "url": "https://github.com/Francisco-boop-001"}],
   "homepage": "https://github.com/Francisco-boop-001/awww_bridge",
 
@@ -20,8 +20,12 @@
 
   "hooks": [
     "dialogue.context.sections",
+    "dialogue.reply.text",
     "game.event.received",
-    "game.event.recorded"
+    "game.event.recorded",
+    "plugin.turn.completed",
+    "plugin.turn.requested",
+    "save.loaded"
   ],
 
   "settings": {
@@ -39,6 +43,43 @@
       "description": "Name kisses and chin holds in the history line.",
       "group": "Awww! Scenes",
       "visible_if": {"setting": "record_scenes", "equals": true}
+    },
+    "estrus_enabled": {
+      "type": "boolean",
+      "default": false,
+      "label": "Record Estrus Encounters",
+      "description": "Follow Estrus encounters of NPCs: a prompt line while one runs and for 30 minutes after, and a history line when it ends. Needs Estrus for OStim.",
+      "group": "Estrus Encounters"
+    },
+    "estrus_cries": {
+      "type": "boolean",
+      "default": true,
+      "label": "Speak Outcries",
+      "description": "Let the caught NPC cry out once for each climax the game counts.",
+      "group": "Estrus Encounters",
+      "visible_if": {"setting": "estrus_enabled", "equals": true}
+    },
+    "estrus_reaction_chance": {
+      "type": "integer",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "label": "Spontaneous Reaction Chance (%)",
+      "description": "The chance that a new stage, or a long one, gets a short spoken comment. 0 silences comments.",
+      "group": "Estrus Encounters",
+      "visible_if": {"setting": "estrus_enabled", "equals": true}
+    },
+    "estrus_reaction_cooldown": {
+      "type": "integer",
+      "default": 25,
+      "min": 1,
+      "max": 86400,
+      "step": 1,
+      "label": "Time Between Spontaneous Reactions (Seconds)",
+      "description": "The shortest real time between two comments of one NPC.",
+      "group": "Estrus Encounters",
+      "visible_if": {"setting": "estrus_enabled", "equals": true}
     }
   },
 
@@ -53,6 +94,33 @@
       "roles": ["touched"],
       "visible_to_npcs": true,
       "text_template": "{{player}} fussed over {{touched}} playfully."
+    },
+    "estrus_update": {
+      "description": "An Estrus encounter of an NPC started, changed pose or counted a climax. It only updates the encounter state and is never stored.",
+      "fields": {
+        "kind": {"type": "enum", "options": ["start", "sample"], "required": true, "description": "start for the first event of an encounter, sample for each observation."},
+        "encounter": {"type": "string", "required": true, "description": "The game's encounter id, <load nonce>-<number>."},
+        "seq": {"type": "integer", "required": true, "description": "The event's place in the encounter, from 1."},
+        "set": {"type": "string", "description": "The Estrus set, such as tentacle01. Start only."},
+        "scene": {"type": "string", "description": "The OStim scene id, such as estrus_tentacle01_s41."},
+        "count": {"type": "integer", "description": "How often the NPC climaxed in the encounter."}
+      },
+      "roles": ["caught"],
+      "visible_to_npcs": false,
+      "text_template": "{{caught}}'s Estrus encounter changed."
+    },
+    "estrus_ended": {
+      "description": "An Estrus encounter of an NPC ended. The history line says how, and only the caught NPC sees it.",
+      "fields": {
+        "encounter": {"type": "string", "required": true, "description": "The game's encounter id, <load nonce>-<number>."},
+        "seq": {"type": "integer", "required": true, "description": "The event's place in the encounter."},
+        "scene": {"type": "string", "description": "The last OStim scene id."},
+        "count": {"type": "integer", "description": "How often the NPC climaxed in the encounter."},
+        "escape_started": {"type": "boolean", "description": "The NPC was seen trying to break free."}
+      },
+      "roles": ["caught"],
+      "visible_to_npcs": true,
+      "text_template": "{{caught}}'s encounter ended."
     }
   },
 

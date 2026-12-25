@@ -18,10 +18,15 @@ use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\GameEventPayload;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\ReplyTextPayload;
+use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
 use Chim\Managers\PluginManager\Api\PluginContext;
 use Chim\Managers\PluginManager\Api\PluginInterface;
 use Chim\Managers\PluginManager\Api\PluginRegistrar;
 use Chim\Managers\PluginManager\Api\PluginRoute;
+use Chim\Managers\PluginManager\Api\TurnKind;
 
 require_once __DIR__ . '/../lib/sentence.php';
 
@@ -36,14 +41,23 @@ final class AwwwBridgePlugin implements PluginInterface
     // The global store key that lists the NPCs with Awww! memory, for the page.
     private const TOUCHED_KEY = 'touched';
     private const MAX_TOUCHED = 2000;
+    // setNpcData() refuses a write after a stale read. Re-read and try again this many times in all.
+    private const NPC_DATA_ATTEMPTS = 3;
 
     public function register(PluginRegistrar $registrar): void
     {
         $context = $registrar->context();
 
-        $registrar->filter(Hooks::GAME_EVENT_RECEIVED, fn (GameEventPayload $event) => $this->writeHistoryLine($context, $event));
+        $estrus = new AwwwEstrus($context);
+
+        $registrar->filter(Hooks::GAME_EVENT_RECEIVED, fn (GameEventPayload $event) => $estrus->receive($this->writeHistoryLine($context, $event)));
         $registrar->on(Hooks::GAME_EVENT_RECORDED, fn (GameEventRecordedEvent $event) => $this->remember($context, $event));
         $registrar->promptSection('awww_memory', fn (ContextSectionsPayload $turn) => $this->promptLines($context, $turn));
+        $registrar->promptSection('awww_estrus', fn (ContextSectionsPayload $turn) => $estrus->promptLines($turn));
+        $registrar->filter(Hooks::PLUGIN_TURN_REQUESTED, fn (TurnRequestedPayload $turn) => $estrus->requested($turn));
+        $registrar->filter(Hooks::DIALOGUE_REPLY_TEXT, fn (ReplyTextPayload $line) => $estrus->replyText($line), turnKinds: [TurnKind::PLUGIN_TURN]);
+        $registrar->on(Hooks::PLUGIN_TURN_COMPLETED, fn (TurnCompletedEvent $done) => $estrus->completed($done));
+        $registrar->on(Hooks::SAVE_LOADED, fn (SaveEvent $save) => $estrus->loaded());
         $registrar->route('GET', 'memory', fn (PluginRoute $route) => new ApiResponse(200, ['memory' => self::remembered($context)]));
         $registrar->route('DELETE', 'memory', fn (PluginRoute $route) => new ApiResponse(200, ['cleared' => self::forget($context, null)]));
         $registrar->route('DELETE', 'memory/{characterId}', fn (PluginRoute $route) =>
@@ -142,24 +156,25 @@ final class AwwwBridgePlugin implements PluginInterface
         if ($scene === null || $characterId === null) {
             return;
         }
-        $data = $context->npcData($characterId);
-        $memory = self::memory($data);
-        // npcData() already rewinds with a loaded save. A repeat or late delivery of an event older than the
-        // memory is skipped instead of starting a new count.
-        if ($memory !== null && ($memory['last_event_id'] === $event->eventId || $memory['last_gamets'] > $event->gamets)) {
-            return;
-        }
-        $memory ??= ['scenes' => 0];
-        $data['memory'] = [
-            'scenes' => $memory['scenes'] < PHP_INT_MAX ? $memory['scenes'] + 1 : PHP_INT_MAX,
-            'last_end' => $scene['end'],
-            'last_mood' => \awwwMoodKey($scene['mood']),
-            'last_gamets' => $event->gamets,
-            'last_real' => time(),
-            'last_event_id' => $event->eventId,
-        ];
-        if (!$context->setNpcData($characterId, $data)) {
-            $context->log(Logger::WARN, "memory_write_failed character_id={$characterId} event_id={$event->eventId}");
+        $written = self::updateNpcData($context, $characterId, static function (array $data) use ($event, $scene): ?array {
+            $memory = self::memory($data);
+            // npcData() already rewinds with a loaded save. A repeat or late delivery of an event older than the
+            // memory is skipped instead of starting a new count.
+            if ($memory !== null && ($memory['last_event_id'] === $event->eventId || $memory['last_gamets'] > $event->gamets)) {
+                return null;
+            }
+            $memory ??= ['scenes' => 0];
+            $data['memory'] = [
+                'scenes' => $memory['scenes'] < PHP_INT_MAX ? $memory['scenes'] + 1 : PHP_INT_MAX,
+                'last_end' => $scene['end'],
+                'last_mood' => \awwwMoodKey($scene['mood']),
+                'last_gamets' => $event->gamets,
+                'last_real' => time(),
+                'last_event_id' => $event->eventId,
+            ];
+            return $data;
+        });
+        if (!$written) {
             return;
         }
         $touched = $context->globalStore()->get(self::TOUCHED_KEY, []);
@@ -242,13 +257,38 @@ final class AwwwBridgePlugin implements PluginInterface
         $cleared = 0;
         $ids = $characterId === null ? array_column(self::remembered($context), 'characterId') : [$characterId];
         foreach ($ids as $id) {
-            $data = $context->npcData($id);
-            if (array_key_exists('memory', $data)) {
+            $removed = false;
+            $written = self::updateNpcData($context, $id, static function (array $data) use (&$removed): ?array {
+                $removed = array_key_exists('memory', $data);
                 unset($data['memory']);
-                $cleared += $context->setNpcData($id, $data) ? 1 : 0;
-            }
+                return $removed ? $data : null;
+            });
+            $cleared += $written && $removed ? 1 : 0;
         }
 
         return $cleared;
+    }
+
+    /**
+     * Changes this plugin's npcData() entry of one NPC. $change gets a fresh read and returns the new entry, or null
+     * when nothing should change. A write refused after a stale read (a concurrent write, a save or a load) is read
+     * and tried again, up to NPC_DATA_ATTEMPTS times in all. Returns true when the change was written or none was needed.
+     *
+     * @param callable(array<string, mixed>): (array<string, mixed>|null) $change
+     */
+    public static function updateNpcData(PluginContext $context, int $characterId, callable $change): bool
+    {
+        for ($attempt = 1; $attempt <= self::NPC_DATA_ATTEMPTS; $attempt++) {
+            $data = $change($context->npcData($characterId));
+            if ($data === null) {
+                return true;
+            }
+            if ($context->setNpcData($characterId, $data)) {
+                return true;
+            }
+        }
+        $context->log(Logger::WARN, "npc_data_write_failed character_id={$characterId} attempts=" . self::NPC_DATA_ATTEMPTS);
+
+        return false;
     }
 }

@@ -9,6 +9,11 @@ Function OnChimGameLoaded() Global
     If bridge && Game.IsPluginInstalled("Awww.esp")
         bridge.RegisterForModEvent("Awww_SceneEnded", "OnAwwwSceneEnded")
     EndIf
+    ; The Estrus listener is the quest's second script. It registers only when Estrus for OStim is loaded.
+    AwwwEstrusChim estrus = Quest.GetQuest("AwwwBridgeChimQuest") as AwwwEstrusChim
+    If estrus
+        estrus.Initialize()
+    EndIf
 EndFunction
 
 Event OnAwwwSceneEnded(String eventName, String strArg, Float numArg, Form sender)
