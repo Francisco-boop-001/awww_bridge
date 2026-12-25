@@ -20,7 +20,7 @@ With **Estrus for OStim** and **OStim NG** loaded and **Record Estrus Encounters
 - **Stage reactions.** A new stage, or a long stage 4 or 6, can get one short comment of up to 18 words, by the reaction chance and with a pause between comments. Stage 8 stays quiet. A comment that CHIM skips or cancels gets its stage window back once, for 45 seconds.
 - During the encounter CHIM sends the NPC no talking gestures or idles (`SetAnimationBusy`), so the OStim scene keeps its poses.
 
-All wording, stage rules and timing come from the CHIM (Legacy) bridge. `lib/estrus_text.php` holds its functions, copied verbatim from `server/lib/estrus*.php`. Each cry and comment is one short CHIM turn: a model call and a voice line.
+The wording, stage rules and timing come from the CHIM (Legacy) bridge 0.1.0-dev.23. `lib/estrus_text.php` holds its functions, copied verbatim from that version's `server/lib/estrus*.php`. Each cry and comment is one short CHIM turn: a model call and a voice line. The cry bank of dev.23 is used when a cry repeats a recent one.
 
 ## Settings
 
@@ -57,10 +57,14 @@ The **Awww! Memory** page lists the NPCs that remember a scene in the loaded sav
 
 - **ShARMAT integration.** ShARMAT is not part of CHIM. The CHIM (Legacy) bridge answered ShARMAT's own climax callbacks and followed its speech switch (`NSFW_SCENE_SPEAK_ON_ORGASM`). This port watches OStim itself and has its own **Speak Outcries** switch.
 - **A cry prompt without chat history.** CHIM (Legacy) emptied the history and memories for a cry. CHIM's short turn keeps its usual prompt; the cue still asks for fresh words.
+- **Ready-made cries and hold lines.** Since dev.23, CHIM (Legacy) speaks a cry, and a sustained-hold comment close to a climax, from a fixed bank without a model call. A CHIM turn always asks the model, so this port asks for the words and uses the dev.23 cry bank only for a cry that repeats a recent one.
+- **The 15-second cry cut-off at delivery.** CHIM (Legacy) dev.23 also drops a cry that would play more than 15 seconds after its count. This port applies the 15 seconds when it claims the cry. A reply line cannot be dropped later.
 - **Dropping a bad comment.** CHIM (Legacy) dropped a stage comment that repeated a recent one or spoke to someone. A CHIM reply line can be rewritten but not dropped, so the comment is kept as written. Cries are still checked and rewritten.
 - **FF actor pairing** (`AwwwActorIdentity`, `cqf AwwwActorIdentityQuest Prepare`). CHIM gives the actor its own character id, so this port does not need it.
 
 ## Build the mod
+
+No release ZIP of this CHIM version exists yet. Build the mod from the `chim4/` folder:
 
 1. Compile `Scripts/Source/AwwwBridgeChim.psc` and `Scripts/Source/AwwwEstrusChim.psc`. Import `CHIM_API.psc`, which ships with CHIM in `Source\Scripts`, the Skyrim and SKSE script sources, and OStim NG's `OActor`, `OThread` and `OJSON` sources (the compile-only stubs in `game/compile-imports` also work). Do not ship `CHIM_API.pex` or OStim scripts.
 2. Write the mod folder:

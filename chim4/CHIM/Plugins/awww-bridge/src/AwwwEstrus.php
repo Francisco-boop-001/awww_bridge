@@ -184,7 +184,7 @@ final class AwwwEstrus
 
     /**
      * Gives an unspoken reaction's stage window back once, for 45 seconds, as the CHIM (Legacy) bridge did when a cry or
-     * a dialogue turn interrupted one.
+     * a dialogue turn interrupted one. A returned window always speaks and keeps no slot, so it never comes back twice.
      */
     public function completed(TurnCompletedEvent $done): void
     {
@@ -280,7 +280,8 @@ final class AwwwEstrus
      */
     private function reaction(TurnRequestedPayload $turn, string $encounterId, int $count, array $scene): TurnRequestedPayload
     {
-        $mode = $turn->details['mode'] ?? null;
+        // Papyrus may change the case of a string value. CHIM (Legacy) also read the mode without case.
+        $mode = is_string($turn->details['mode'] ?? null) ? strtolower($turn->details['mode']) : null;
         if (!in_array($mode, ['entry', 'retry', 'hold'], true)) {
             return $turn->skip('bad_details');
         }
@@ -308,19 +309,23 @@ final class AwwwEstrus
                 $outcome = 'no_reaction_window';
                 return null;
             }
+            // As awwwEstrusPrepareReaction() in CHIM (Legacy): a returned window always speaks and cannot come back
+            // again, and every claim drops an older turn's window. A losing roll still spends this window.
             $deferred = \awwwEstrusDeferredSlot($active, $now) === $slot;
-            // A losing roll still spends this window.
-            $active['reactions'][$slot] = $now;
+            unset($active['deferred'], $active['reaction_slot'], $active['interrupted']);
+            $active['reactions'][$slot] = $hold ? $now : true;
             if ($hold) {
                 $active['hold_seq'] = $active['seq'] ?? 0;
+                $active['reactions'][\awwwEstrusBaseStage($active['stage']) . '_hold'] = $now;
             }
-            unset($active['deferred']);
-            if (!\awwwEstrusReactionWins($chance, random_int(1, 100))) {
+            if (!$deferred && !\awwwEstrusReactionWins($chance, random_int(1, 100))) {
                 $outcome = 'lost_roll';
             } else {
+                if (!$deferred) {
+                    $active['reaction_slot'] = $slot;
+                }
                 $active['reaction_at'] = $now;
                 $active['reaction_id'] = $turnId;
-                $active['reaction_slot'] = $slot;
                 $state['pending'] = ['kind' => self::REACTION_TURN, 'turn' => $turnId, 'at' => $now,
                     'encounter' => $encounterId, 'count' => $count];
                 $outcome = ['active' => $active, 'hold' => $hold, 'deferred' => $deferred];

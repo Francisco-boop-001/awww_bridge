@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
   "id": "awww-bridge",
   "name": "Awww! to CHIM",
-  "version": "0.1.0-dev.22",
+  "version": "0.1.0-dev.23",
   "description": "Records completed Awww! scenes in CHIM history and gives the touched NPC a small memory of them. Optionally follows Estrus encounters with outcries and stage reactions.",
   "authors": [{"name": "Francisco-boop-001", "url": "https://github.com/Francisco-boop-001"}],
   "homepage": "https://github.com/Francisco-boop-001/awww_bridge",

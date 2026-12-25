@@ -2,15 +2,17 @@
 declare(strict_types=1);
 
 // The CHIM (Legacy) bridge's Estrus wording and timing rules, copied verbatim, function by function, from server/lib/
-// (estrus.php, estrus_cry.php, estrus_reaction.php and estrus_voice.php) so the prompt lines, history line, cry checks
-// and reaction windows match. Only pure functions are copied; comments inside them still describe the CHIM (Legacy)
-// transport. The CHIM transport is src/AwwwEstrus.php.
+// (estrus.php, estrus_cry.php, estrus_reaction.php and estrus_voice.php) of the CHIM (Legacy) bridge 0.1.0-dev.23, so the
+// prompt lines, history line, cry checks and reaction windows match. Only pure functions are copied; comments inside them
+// still describe the CHIM (Legacy) transport. The CHIM transport is src/AwwwEstrus.php.
 
 // ----- From server/lib/estrus.php -----
 
 const AWWW_ESTRUS_ACTIVE_SECONDS = 300;
 
 const AWWW_ESTRUS_AFTERMATH_SECONDS = 1800;
+
+const AWWW_ESTRUS_CRY_MAX_AGE_SECONDS = 15;
 
 const AWWW_ESTRUS_REACTION_COOLDOWN = 25;
 
@@ -52,7 +54,7 @@ function awwwEstrusInterruptReaction(array &$active, int $now): void
     if (isset($active['reaction_id'], $active['reaction_slot']) && $age >= 0 && $age <= AWWW_ESTRUS_REACTION_LIFETIME) {
         $active['interrupted'] = $active['reaction_id'];
     }
-    unset($active['reaction_id']);
+    unset($active['reaction_id'], $active['reaction_origin']);
 }
 
 function awwwEstrusReturnOpportunity(array &$active, string $id, int $now): bool
@@ -63,7 +65,8 @@ function awwwEstrusReturnOpportunity(array &$active, string $id, int $now): bool
         return false;
     }
     $active['deferred'] = ['slot' => $active['reaction_slot'], 'until' => $now + 45];
-    unset($active['reaction_at'], $active['reaction_id'], $active['reaction_slot'], $active['interrupted']);
+    unset($active['reaction_at'], $active['reaction_id'], $active['reaction_origin'],
+        $active['reaction_slot'], $active['interrupted']);
     return true;
 }
 
@@ -322,13 +325,12 @@ function awwwEstrusHistory(string $name, array $state): string
 
 // ----- From server/lib/estrus_cry.php -----
 
-const AWWW_ESTRUS_CRY_MAX_AGE_SECONDS = 15;
-
 function awwwEstrusCryWasClaimed(array $encounter, int $count): bool
 {
-    // Old snapshots kept only the highest claimed count.
-    $floor = $encounter['cry_floor'] ?? $encounter['cry_count'] ?? 0;
-    return $count <= $floor || in_array($count, $encounter['cry_claims'] ?? [], true);
+    // A resumed worker must never speak behind a newer claim, including
+    // encounters upgraded from versions that allowed holes in the ledger.
+    return $count <= max($encounter['cry_count'] ?? 0, $encounter['cry_floor'] ?? 0) ||
+        in_array($count, $encounter['cry_claims'] ?? [], true);
 }
 
 // ----- From server/lib/estrus_reaction.php -----
@@ -356,7 +358,7 @@ function awwwEstrusReactionSlot(array $active, bool $hold, int $now, int $cooldo
         (isset($active['reaction_at']) && $now - $active['reaction_at'] < $cooldown)) {
         return null;
     }
-    // The file lock also covers generation, streaming, and any wait for MAIN.
+    // The count ticket covers synthesis after the ingress signal clears.
     // Mute or a missing callback must not silence the rest of the encounter.
     $count = $active['count'] ?? 0;
     $quiet = awwwEstrusCryWasClaimed($active, $count) ? 5 : AWWW_ESTRUS_CRY_MAX_AGE_SECONDS;
@@ -507,9 +509,25 @@ function awwwEstrusCryLine(array $prepared, #[SensitiveParameter] string $line, 
     if (!awwwEstrusRepeated($line, $recent, true)) {
         return $line;
     }
-    $choices = ['Oh, mercy!', 'What a shock!', 'By the gods!', 'I can hardly breathe!',
-        'Oh, heavens!', 'My heart!', 'That took me by surprise!', 'Goodness!', 'Oh, my!', 'What a rush!'];
-    $start = crc32(($prepared['name'] ?? '') . '|' . $prepared['key'][2]) + $prepared['count'];
+    return awwwEstrusQuickCry($prepared, $names);
+}
+
+// No connector round trip. Rotate across the bank at a speaker-specific
+// stride so consecutive counts do not always follow the same script.
+function awwwEstrusQuickCry(array $prepared, array $names): string
+{
+    $choices = [
+        'Oh, mercy!', 'What a shock!', 'By the gods!', 'I can hardly breathe!',
+        'Oh, heavens!', 'My heart!', 'That took me by surprise!', 'Goodness!',
+        'Oh, my!', 'What a rush!', 'I felt that everywhere!', 'Gods, what was that?',
+        'I nearly lost my breath!', 'Oh, stars!', 'I can hardly think!',
+        'That caught me off guard!', 'Sweet mercy!', 'Oh, what a jolt!',
+        'I can still feel it!', 'By the Nine!', 'My head is spinning!',
+        'That was sudden!', 'Oh, my heart is racing!',
+    ];
+    $recent = $prepared['recent'] ?? [];
+    $seed = crc32(($prepared['name'] ?? '') . '|' . $prepared['key'][2]);
+    $start = $seed + (1 + $seed % (count($choices) - 1)) * $prepared['count'];
     for ($i = 0; $i < count($choices); ++$i) {
         $next = $choices[($start + $i) % count($choices)];
         if (awwwEstrusCryWords($next, $names) && !awwwEstrusRepeated($next, $recent, true)) {

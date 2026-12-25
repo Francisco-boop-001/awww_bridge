@@ -62,5 +62,5 @@ Skyrim still needs to verify quest startup, Papyrus event receipt, same-name act
 
 The `chim4/` folder holds an optional port for CHIM 4.0.0 Beta. It records Awww! scenes and NPC memory with the same wording. It can also follow Estrus encounters, with outcries and stage reactions (off by default). FF actor pairing is not needed in CHIM. See [its README](chim4/CHIM/Plugins/awww-bridge/README.md).
 
-- **CHIM.** Compile `chim4/Scripts/Source/AwwwBridgeChim.psc` and `AwwwEstrusChim.psc`, then run `python chim4/build-chim-mod.py --out <mod folder> --pex <AwwwBridgeChim.pex> <AwwwEstrusChim.pex>`. Install that folder as one mod. CHIM uploads and enables **awww-bridge** on connect. Its settings are in the CHIM menu under **Plugins** and on **Server Plugins**.
+- **CHIM.** No release ZIP of the CHIM version exists yet, so build it from `chim4/`. Compile `chim4/Scripts/Source/AwwwBridgeChim.psc` and `AwwwEstrusChim.psc`, then run `python chim4/build-chim-mod.py --out <mod folder> --pex <AwwwBridgeChim.pex> <AwwwEstrusChim.pex>`. Install that folder as one mod. CHIM uploads and enables **awww-bridge** on connect. Its settings are in the CHIM menu under **Plugins** and on **Server Plugins**.
 - **CHIM (Legacy).** Nothing changes. Use the ZIPs and steps above.
