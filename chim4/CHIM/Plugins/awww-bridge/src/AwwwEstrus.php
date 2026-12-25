@@ -138,8 +138,8 @@ final class AwwwEstrus
     }
 
     /**
-     * Keeps a cry within the CHIM (Legacy) wording rules and remembers each approved line's words, so the next cries
-     * of the encounter avoid them. A reaction line is only remembered.
+     * Keeps a cry within the CHIM (Legacy) wording rules and remembers each approved cry's words, so the next cries
+     * of the encounter avoid them. A comment cannot be dropped here, so its line is kept as written.
      */
     public function replyText(ReplyTextPayload $line): ReplyTextPayload
     {
@@ -155,14 +155,13 @@ final class AwwwEstrus
         $slot = $pending['slot'] ?? null;
         $encounter = is_string($slot) && is_array($state[$slot] ?? null) && ($state[$slot]['id'] ?? null) === ($pending['encounter'] ?? null)
             ? $state[$slot] : null;
-        $text = trim($line->text);
+        $approved = null;
         if ($pending['kind'] === self::CRY_TURN && $encounter !== null) {
             $npcName = (string) ($this->context->core()->npcs()->get($line->npcCharacterId)['name'] ?? '');
             $player = trim((string) ($this->context->core()->player()->summary()['name'] ?? ''));
-            $text = \awwwEstrusCryLine(self::prepared($line->npcCharacterId, $npcName, $encounter, (int) $pending['count']),
-                $text, [$player, explode(' ', $player, 2)[0], $npcName]);
+            $approved = \awwwEstrusCryLine(self::prepared($line->npcCharacterId, $npcName, $encounter, (int) $pending['count']),
+                trim($line->text), [$player, explode(' ', $player, 2)[0], $npcName]);
         }
-        $approved = $text;
         AwwwBridgePlugin::updateNpcData($this->context, $line->npcCharacterId, static function (array $data) use ($pending, $approved): ?array {
             $state = $data['estrus'] ?? null;
             if (!is_array($state) || ($state['pending'] ?? null) !== $pending) {
@@ -170,17 +169,18 @@ final class AwwwEstrus
             }
             unset($state['pending']);
             $slot = $pending['slot'];
-            if (is_array($state[$slot] ?? null) && ($state[$slot]['id'] ?? null) === $pending['encounter'] && !\awwwEstrusVocalization($approved)) {
-                $key = $pending['kind'] === self::CRY_TURN ? 'recent_cries' : 'recent_reactions';
-                $recent = $state[$slot][$key] ?? [];
-                $recent[] = $pending['kind'] === self::CRY_TURN ? \awwwEstrusReactionSignature($approved) : [\awwwEstrusReactionSignature($approved)];
-                $state[$slot][$key] = array_slice($recent, $pending['kind'] === self::CRY_TURN ? -8 : -3);
+            // As in CHIM (Legacy), a breath is not remembered.
+            if ($approved !== null && is_array($state[$slot] ?? null) && ($state[$slot]['id'] ?? null) === $pending['encounter'] &&
+                !\awwwEstrusVocalization($approved)) {
+                $recent = $state[$slot]['recent_cries'] ?? [];
+                $recent[] = \awwwEstrusReactionSignature($approved);
+                $state[$slot]['recent_cries'] = array_slice($recent, -8);
             }
             $data['estrus'] = $state;
             return $data;
         });
 
-        return $approved === $line->text || $approved === '' ? $line : $line->withText($approved);
+        return $approved === null || $approved === '' || $approved === $line->text ? $line : $line->withText($approved);
     }
 
     /**
