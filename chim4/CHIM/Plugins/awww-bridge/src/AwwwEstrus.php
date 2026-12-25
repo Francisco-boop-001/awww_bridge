@@ -152,9 +152,9 @@ final class AwwwEstrus
         if ($pending === null || !is_int($pending['at'] ?? null) || $now - $pending['at'] < 0 || $now - $pending['at'] > AWWW_ESTRUS_REACTION_LIFETIME) {
             return $line;
         }
-        $slot = $pending['slot'] ?? null;
-        $encounter = is_string($slot) && is_array($state[$slot] ?? null) && ($state[$slot]['id'] ?? null) === ($pending['encounter'] ?? null)
-            ? $state[$slot] : null;
+        // An end may have moved the claimed encounter to completed since the claim, as in awwwEstrusApproveCry().
+        $slot = self::slotOf($state, $pending['encounter'] ?? null);
+        $encounter = $slot === null ? null : $state[$slot];
         $approved = null;
         if ($pending['kind'] === self::CRY_TURN && $encounter !== null) {
             $npcName = (string) ($this->context->core()->npcs()->get($line->npcCharacterId)['name'] ?? '');
@@ -168,10 +168,9 @@ final class AwwwEstrus
                 return null;
             }
             unset($state['pending']);
-            $slot = $pending['slot'];
+            $slot = self::slotOf($state, $pending['encounter']);
             // As in CHIM (Legacy), a breath is not remembered.
-            if ($approved !== null && is_array($state[$slot] ?? null) && ($state[$slot]['id'] ?? null) === $pending['encounter'] &&
-                !\awwwEstrusVocalization($approved)) {
+            if ($approved !== null && $slot !== null && !\awwwEstrusVocalization($approved)) {
                 $recent = $state[$slot]['recent_cries'] ?? [];
                 $recent[] = \awwwEstrusReactionSignature($approved);
                 $state[$slot]['recent_cries'] = array_slice($recent, -8);
@@ -234,8 +233,7 @@ final class AwwwEstrus
             $claimed = null;
             $state = is_array($data['estrus'] ?? null) ? $data['estrus'] : [];
             $now = time();
-            $slot = ($state['active']['id'] ?? null) === $encounterId ? 'active'
-                : (($state['completed']['id'] ?? null) === $encounterId ? 'completed' : null);
+            $slot = self::slotOf($state, $encounterId);
             $encounter = $slot === null ? null : $state[$slot];
             if ($encounter === null || $count < 1 || ($encounter['count'] ?? 0) > $count || \awwwEstrusCryWasClaimed($encounter, $count) ||
                 ($slot === 'completed' && $now - ($encounter['ended_at'] ?? 0) > AWWW_ESTRUS_CRY_MAX_AGE_SECONDS)) {
@@ -251,7 +249,7 @@ final class AwwwEstrus
             }
             $encounter['cry_claims'] = array_slice([...($encounter['cry_claims'] ?? []), $count], -self::MAX_CLAIMS);
             $state[$slot] = $encounter;
-            $state['pending'] = ['kind' => self::CRY_TURN, 'turn' => $turnId, 'at' => $now, 'slot' => $slot,
+            $state['pending'] = ['kind' => self::CRY_TURN, 'turn' => $turnId, 'at' => $now,
                 'encounter' => $encounterId, 'count' => $count];
             $claimed = ['encounter' => $encounter, 'ended' => $slot === 'completed'];
             $data['estrus'] = $state;
@@ -323,7 +321,7 @@ final class AwwwEstrus
                 $active['reaction_at'] = $now;
                 $active['reaction_id'] = $turnId;
                 $active['reaction_slot'] = $slot;
-                $state['pending'] = ['kind' => self::REACTION_TURN, 'turn' => $turnId, 'at' => $now, 'slot' => 'active',
+                $state['pending'] = ['kind' => self::REACTION_TURN, 'turn' => $turnId, 'at' => $now,
                     'encounter' => $encounterId, 'count' => $count];
                 $outcome = ['active' => $active, 'hold' => $hold, 'deferred' => $deferred];
             }
@@ -466,6 +464,25 @@ final class AwwwEstrus
     {
         return preg_match('/\A([1-9][0-9]{0,9})-([1-9][0-9]{0,9})\z/', $id, $parts) === 1 &&
             (int) $parts[1] <= 2147483647 && (int) $parts[2] <= 2147483647;
+    }
+
+    /**
+     * Returns 'active' or 'completed', whichever slot holds the encounter with this id, or null when neither does.
+     *
+     * @param array<string, mixed> $state
+     */
+    private static function slotOf(array $state, mixed $encounterId): ?string
+    {
+        if (!is_string($encounterId)) {
+            return null;
+        }
+        foreach (['active', 'completed'] as $slot) {
+            if (is_array($state[$slot] ?? null) && ($state[$slot]['id'] ?? null) === $encounterId) {
+                return $slot;
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -44,7 +44,7 @@ The **Awww! Memory** page lists the NPCs that remember a scene in the loaded sav
 | Name plus reference ID check, FF actor pairing | Not needed. CHIM resolves the actor that `SendContextEvent` passes to its own character. |
 | `AwwwEstrusListener.psc` (player alias, `AIAgentFunctions`) | `Scripts/Source/AwwwEstrusChim.psc`, the quest's second script, started from the load hook |
 | `ext_passive_awww_estrus` packets (`logMessage`) | `SendContextEvent` with `estrus_update` (dropped after it moves the state) and `estrus_ended` (the history line) |
-| NPC plugin data `awww_estrus`, guarded SQL updates | `npcData()['estrus']`, written through a re-read and retry on a stale write |
+| NPC plugin data `awww_estrus`, guarded SQL updates | `npcData()['estrus']`, re-read and retried when a save or load refuses the write. Two overlapping writes are not guarded: the last one wins. |
 | `context_pre.php` `awww_bridge_estrus` injection | `promptSection('awww_estrus')` |
 | ShARMAT callbacks and `requestMessageForEligibleActor` cry offers | `CHIM_API.RequestTurn(npc, "plugin.awww-bridge.estrus_cry", ...)`, claimed in `plugin.turn.requested` |
 | `ext_awww_estrus_reaction` offers, `prompts.php` cue | `RequestTurn(... "estrus_reaction" ...)`, a short turn with the same cue |

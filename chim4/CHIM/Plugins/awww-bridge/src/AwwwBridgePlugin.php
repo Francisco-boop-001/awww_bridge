@@ -41,7 +41,7 @@ final class AwwwBridgePlugin implements PluginInterface
     // The global store key that lists the NPCs with Awww! memory, for the page.
     private const TOUCHED_KEY = 'touched';
     private const MAX_TOUCHED = 2000;
-    // setNpcData() refuses a write after a stale read. Re-read and try again this many times in all.
+    // setNpcData() refuses a write when a save or load came after the read. Re-read and try again this many times in all.
     private const NPC_DATA_ATTEMPTS = 3;
 
     public function register(PluginRegistrar $registrar): void
@@ -271,8 +271,10 @@ final class AwwwBridgePlugin implements PluginInterface
 
     /**
      * Changes this plugin's npcData() entry of one NPC. $change gets a fresh read and returns the new entry, or null
-     * when nothing should change. A write refused after a stale read (a concurrent write, a save or a load) is read
+     * when nothing should change. A write that setNpcData() refuses because a save or load came after the read is read
      * and tried again, up to NPC_DATA_ATTEMPTS times in all. Returns true when the change was written or none was needed.
+     * It does not guard against a concurrent write: setNpcData() replaces the whole entry, so the last of two
+     * overlapping writes wins. Each change works on a fresh read, which keeps that window short.
      *
      * @param callable(array<string, mixed>): (array<string, mixed>|null) $change
      */
