@@ -1,0 +1,60 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
+  "id": "awww-bridge",
+  "name": "Awww! to CHIM",
+  "version": "0.1.0-dev.22",
+  "description": "Records completed Awww! scenes in CHIM history and gives the touched NPC a small memory of them.",
+  "authors": [{"name": "Francisco-boop-001", "url": "https://github.com/Francisco-boop-001"}],
+  "homepage": "https://github.com/Francisco-boop-001/awww_bridge",
+
+  "api": "^1.0",
+
+  "requires": {
+    "game_files": ["Awww.esp", "AwwwBridgeChim.esp"]
+  },
+
+  "load_script": "AwwwBridgeChim",
+
+  "entry": "AwwwBridge\\AwwwBridgePlugin",
+  "autoload": {"psr-4": {"AwwwBridge\\": "src/"}},
+
+  "hooks": [
+    "dialogue.context.sections",
+    "game.event.received",
+    "game.event.recorded"
+  ],
+
+  "settings": {
+    "record_scenes": {
+      "type": "boolean",
+      "default": true,
+      "label": "Record Awww! Scenes",
+      "description": "Write a history line and NPC memory when an Awww! scene ends.",
+      "group": "Awww! Scenes"
+    },
+    "mention_kisses": {
+      "type": "boolean",
+      "default": true,
+      "label": "Mention Kisses And Chin Holds",
+      "description": "Name kisses and chin holds in the history line.",
+      "group": "Awww! Scenes",
+      "visible_if": {"setting": "record_scenes", "equals": true}
+    }
+  },
+
+  "event_types": {
+    "scene_ended": {
+      "description": "The player finished an Awww! scene with an NPC: head pats, boops, pokes, kisses and the like.",
+      "fields": {
+        "raw": {"type": "string", "required": true, "description": "The Awww! scene summary, such as v=1;end=left;mood=happy;..."},
+        "seconds": {"type": "integer", "required": true, "description": "How long the scene lasted, in seconds."},
+        "npc_name": {"type": "string", "description": "The touched actor's display name."}
+      },
+      "roles": ["touched"],
+      "visible_to_npcs": true,
+      "text_template": "{{player}} fussed over {{touched}} playfully."
+    }
+  },
+
+  "page": {"title": "Awww! Memory", "url": "web/index.php", "icon": "🫶"}
+}
