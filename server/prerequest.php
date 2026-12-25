@@ -31,11 +31,13 @@ require_once __DIR__ . '/lib/estrus_cry.php';
 
 try {
     $prepared = $GLOBALS['awww_estrus_cry_event'] ?? null;
-    if (is_array($prepared) && awwwEstrusEnabled() && chimInteractionAllowed() &&
-        (!function_exists('_getNsfwSetting') || _getNsfwSetting('NSFW_SCENE_SPEAK_ON_ORGASM', true))) {
+    if (is_array($prepared) && awwwEstrusCryEnabled() && chimInteractionAllowed()) {
         $cry = awwwEstrusClaimCry($GLOBALS['db'], $gameRequest, $prepared, $GLOBALS['HERIKA_NAME'] ?? null, $_GET['profile'] ?? null);
-        if (is_string($cry['source'] ?? null) &&
+        // The claim and per-count ticket now protect order. A stalled
+        // provider must not hold either global lock beyond its deadline.
+        if (is_string($cry['source'] ?? null) && SemaphoreManager::release('AWWW_ESTRUS_CRY') &&
             ob_start(awwwEstrusCryWire($prepared['name'], null, $prepared), 1)) {
+            unset($GLOBALS['awww_estrus_cry_signal']);
             $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;
             $GLOBALS['awww_estrus_cry_source'] = $cry['source'];
             $GLOBALS['awww_estrus_cry_ended'] = $cry['ended'];

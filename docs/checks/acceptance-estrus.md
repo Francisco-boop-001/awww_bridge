@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current build is [0.1.0-dev.22](#independent-outcries-in-010-dev22). Earlier sections record the checks for each build.
+The current build is [0.1.0-dev.23](#ordered-speech-in-010-dev23). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -195,3 +195,24 @@ Update the server and game-only ZIP together between sessions. Use the existing 
 4. Hold another dialogue turn, then confirm the verified cry can wait. Repeat at 0% stage frequency and with ShARMAT speech muted. Confirm mute suppresses both routes while recording continues. Check ordinary OStim cooldown, a second actor, and a reload. Verify no stale offers, prompt context or reused speech from the old load. Restore the prior settings.
 
 The transport fixture simulates ShARMAT's early exit and replays 20 count changes, including 12 with both native callbacks blocked. It substitutes the model and voice provider. It cannot prove actual Papyrus scheduling, speech latency or audible playback.
+
+## Ordered speech in 0.1.0-dev.23
+
+This server update reuses the five dev.22 Skyrim runtime files. Apply the server update between encounters. Keep the listener enabled and keep ShARMAT's speech switch on for the positive check.
+
+### Disposable gameplay check
+
+1. Use one known nearby CHIM companion. For a predictable test set spontaneous chance to 100% and cooldown to 25 seconds, noting the original values. Use a normal save load so CHIM records the load boundary.
+2. Start Tentacle01 while one ordinary dialogue turn is underway. Capture the passive count samples and the matching AIAgent speech start and finish records. Check for one unaddressed line per fresh increase, in increasing order. Note actual sample-to-playback times separately from the server's 15-second deadline for issuing a frame. A busy voice provider or game queue can still delay playback.
+3. Let stages 4 and 6 run for at least 30 seconds each. Look for different short comments in quiet gaps. A comment needs a fresh offer, more than five seconds since a claimed count, idle dialogue, and the configured cooldown. A new count during synthesis should cancel a pending comment. No speech should request a reply.
+4. Repeat with spontaneous chance at 0%. Cries should remain eligible. With the ShARMAT switch off, verify no cries. Restore both original settings. Reload after the encounter and confirm no queued speech carries over.
+
+Offline checks use synthetic actors and a substitute voice provider. Only gameplay can establish audible order, timbre and playback latency.
+
+### Offline results for dev.23
+
+The extracted package passed the pinned CHIM HTTP and PostgreSQL probe. At 100% chance the accelerated 12-count replay delivered all 12 in order and five comments in five selected eligible gaps across stages 4 and 6. The simulation advanced the relevant timers and used synthesized input packets. It retained CHIM's speech preparation and final output, with a stand-in for the voice service. The earlier 18- and 20-count replays also passed.
+
+Reversed offers and 4.1 seconds of blocked synthesis delivered 1, 2 and 3 in order. A voice blocked beyond 15 seconds yielded to a fresh comment and the next cry. An expired or interrupted stage request released its opportunity while its provider was still running. No canceled line appeared in the checked prechat or chat rows. Both mute controls applied at final delivery. The separate actor checks included paired and unpaired FF actors and changed load and speaker cases.
+
+The server package SHA-256 is b013ac4d72282795f2dcf86e600afcbcb9ad2348ee43a2529717f514f9b06269. The complete ZIP SHA-256 is 61712636e05f3134a4a7ff46336706beea30540e63147d0d6e7cb0d96d4d2afa.

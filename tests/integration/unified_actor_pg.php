@@ -66,12 +66,21 @@ function chimRegisterPromptInjection(string $slot, string $key, Closure $render)
 
 function SemaphoreWait(string $id, int $timeout, int $tick, Closure $whileBusy): bool
 {
-    check($id === 'MAIN', 'the outcry waits on the same lock as all other dialogue');
-    $finish = $GLOBALS['fixtureMainWait'] ?? null;
+    check($id === 'AWWW_ESTRUS_CRY', 'only another cry can delay this request');
+    $finish = $GLOBALS['fixtureVoiceWait'] ?? null;
     if ($finish !== null) {
         return $finish($whileBusy);
     }
     return true;
+}
+
+final class SemaphoreManager
+{
+    public static function release(string $id): bool
+    {
+        check($id === 'AWWW_ESTRUS_CRY', 'only the separate admission semaphore is released before synthesis');
+        return true;
+    }
 }
 
 function chimInteractionAllowed(): bool
@@ -338,7 +347,7 @@ check((fixtureSelect($db, 'Stable Fixture')['estrus']['completed']['id'] ?? null
     ($db->fetchOne("SELECT count(*) AS n FROM public.eventlog WHERE type = 'infoaction'")['n'] ?? '') === '1',
     'a stable actor receives the existing scoped Estrus history without FF pairing');
 
-// CHIM held the cry behind ordinary dialogue while this encounter closed.
+// End can overtake a fresh cry before it acquires the voice semaphore.
 $queueName = 'Stable Fixture';
 $queueStamp = 12000000000;
 $queue = ['encounter_id' => '80-2'] + $stableBase;
@@ -348,11 +357,9 @@ $GLOBALS['HERIKA_NAME'] = $queueName;
 $_GET['profile'] = md5($queueName);
 $gameRequest = ['ext_nsfw_npc_orgasm', (string) ($queueStamp + 2), (string) $gamets,
     '(Context location: A ruin) Dova:Stable Fixture^^Estrus_Machine01_S45^'];
-$GLOBALS['fixtureMainWait'] = static function (Closure $whileBusy) use ($db, $queue, $end, $queueStamp, $gamets): bool {
+$GLOBALS['fixtureVoiceWait'] = static function (Closure $whileBusy) use ($db, $queue, $end, $queueStamp, $gamets): bool {
     check($whileBusy(), 'connected cry can keep waiting');
     fixtureSendEstrus($db, $queue + array_diff_key($end, ['actor_id' => null]), $queueStamp + 3, $gamets);
-    $db->fetchOne("UPDATE core_npc_master SET plugin_extended_data =
-        jsonb_set(plugin_extended_data, '{awww_estrus,completed,count_at}', to_jsonb($1::bigint)) WHERE id = 20", [time() - 41]);
     return true;
 };
 $wire = '';
@@ -365,10 +372,13 @@ try {
 } catch (AwwwFixtureClosed) {
 } finally {
     ob_end_flush();
-    unset($GLOBALS['fixtureMainWait']);
+    unset($GLOBALS['fixtureVoiceWait']);
 }
 check($wire === "\r\n\r\n" && in_array('ext_awww_estrus_cry', $GLOBALS['external_fast_commands'] ?? [], true),
-    'a busy cry emits only an empty frame and hands its already-acquired MAIN lock back to CHIM');
+    'a cry sends only empty pulses and skips MAIN');
+$stale = ['count_at'=>time()-41] + $GLOBALS['awww_estrus_cry_event'];
+check(awwwEstrusClaimCry($db, $gameRequest, $stale, $queueName, md5($queueName)) === null,
+    'a suspended callback cannot spend a claim 41 seconds later');
 $level = ob_get_level();
 try {
     require __DIR__ . '/../../server/prerequest.php';
@@ -376,7 +386,7 @@ try {
 }
 check(($GLOBALS['awww_estrus_cry_source'] ?? null) === 'a Dwemer contraption' &&
     (fixtureSelect($db, $queueName)['estrus']['completed']['cry_count'] ?? null) === 1,
-    'a verified cry survives the scene closing and 41 seconds behind another dialogue turn');
+    'a verified fresh cry survives the scene closing');
 require __DIR__ . '/../../server/prompts.php';
 $prompts = $GLOBALS['PROMPTS']['ext_awww_estrus_cry'] ?? [];
 $GLOBALS['SCRIPTLINE_LISTENER'] = 'Dova';
@@ -386,6 +396,7 @@ check(str_contains($prompts['cue'][0] ?? '', 'has ended') &&
     $GLOBALS['SCRIPTLINE_LISTENER'] === '', 'the delayed cry uses past tense, one sound and an empty listener');
 check(ob_get_level() === $level + 1, 'only the claimed outcry installs a final wire guard');
 if (ob_get_level() > $level) ob_end_clean();
+check(awwwEstrusClaimView($stale) === null, 'expiry applies at the wire even after a successful claim');
 
 // The live ESL reference differs only at the load-order index.
 $remapName = 'Light Fixture';
@@ -458,7 +469,7 @@ if ($parsedRemap !== null) {
     check($tryRemapCry() === null && $prompt() === '', 'ordinary reload retires the previously captured cry and marked aftermath');
 }
 
-// Nonblocking MAIN acquisition is not FIFO. A later verified count may run first.
+// A suspended worker cannot speak after a newer count has already won.
 $reverseStamp = 100000000000;
 $reverse = ['encounter_id' => '82-1'] + $stableBase;
 fixtureSendEstrus($db, $reverse + array_diff_key($start, ['actor_id' => null]), $reverseStamp, $gamets);
@@ -476,9 +487,9 @@ check($first !== null && $second !== null, 'both counts are independently verifi
 if ($first !== null && $second !== null) {
     $secondCry = awwwEstrusClaimCry($db, $secondRequest, $second, $queueName, $reverseProfile);
     $firstCry = awwwEstrusClaimCry($db, $firstRequest, $first, $queueName, $reverseProfile);
-    check($secondCry !== null && $firstCry !== null &&
+    check($secondCry !== null && $firstCry === null &&
         awwwEstrusClaimCry($db, $firstRequest, $first, $queueName, $reverseProfile) === null,
-        'a later cry acquiring MAIN first does not consume the previous verified count');
+        'a superseded count cannot play out of order even if a worker resumes late');
 }
 
 // Test the actual delivery write while the actor and original load remain current.
@@ -537,7 +548,7 @@ $rapidDb = new class($db, $reverseSample, $rapidStamp, $gamets) {
 $rapid = awwwEstrusPrepareCry($rapidDb, $rapidRequest, $reverseEvent, $reverseProfile);
 check(($rapid['count'] ?? 0) === 3, 'a new callback 2.4s after a claimed count must wait for its own closer sample');
 
-// A busy MAIN can leave the first count unclaimed when the second callback arrives.
+// A slow voice can leave the first count unclaimed when the second callback arrives.
 $pendingStamp = $rapidStamp + 200_000_000;
 $lateStamp = $pendingStamp + 2_400_000_000;
 $heldRequest = [1=>(string)($pendingStamp + 100_000_000)] + $rapidRequest;
@@ -548,7 +559,7 @@ $rapidDb->stamp = $lateStamp;
 $rapidDb->next = 4;
 $later = awwwEstrusPrepareCry($rapidDb, $nextRequest, $reverseEvent, $reverseProfile);
 check(($held['count'] ?? null) === 3 && ($later['count'] ?? null) === 4,
-    'a distinct callback must wait for the closer count even when the first claim is waiting for MAIN');
+    'a distinct callback must wait for the closer count even when the first claim is waiting for its voice');
 if ($held && $later) {
     check(awwwEstrusClaimCry($db, $heldRequest, $held, $queueName, $reverseProfile) !== null &&
         awwwEstrusClaimCry($db, $nextRequest, $later, $queueName, $reverseProfile) !== null,
@@ -563,7 +574,7 @@ check($spent && awwwEstrusClaimCry($db, $spentRequest, $spent, $queueName, $reve
 fixtureSendEstrus($db, ['seq'=>7,'count'=>6] + $reverseSample, $lateStamp + 5_160_000_000, $gamets);
 check(awwwEstrusPrepareCry($db, $spentRequest, $reverseEvent, $reverseProfile) === null &&
     awwwEstrusClaimCry($db, $spentRequest, ['count'=>6] + $spent, $queueName, $reverseProfile) === null,
-    'exact replay cannot consume a later, closer sample, even after waiting for MAIN');
+    'exact replay cannot consume a later, closer sample, even after waiting for its voice');
 
 // The positive count arrived on S45, then S44 and End overtook the offer.
 $proposal = ['cry'=>true, 'ref'=>'00013483', 'id'=>'82-1', 'seq'=>7, 'count'=>6, 'stage'=>'s45'] + $reverseEvent;

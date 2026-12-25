@@ -100,9 +100,25 @@ function awwwEstrusCryLine(array $prepared, #[SensitiveParameter] string $line, 
     if (!awwwEstrusRepeated($line, $recent, true)) {
         return $line;
     }
-    $choices = ['Oh, mercy!', 'What a shock!', 'By the gods!', 'I can hardly breathe!',
-        'Oh, heavens!', 'My heart!', 'That took me by surprise!', 'Goodness!', 'Oh, my!', 'What a rush!'];
-    $start = crc32(($prepared['name'] ?? '') . '|' . $prepared['key'][2]) + $prepared['count'];
+    return awwwEstrusQuickCry($prepared, $names);
+}
+
+// No connector round trip. Rotate across the bank at a speaker-specific
+// stride so consecutive counts do not always follow the same script.
+function awwwEstrusQuickCry(array $prepared, array $names): string
+{
+    $choices = [
+        'Oh, mercy!', 'What a shock!', 'By the gods!', 'I can hardly breathe!',
+        'Oh, heavens!', 'My heart!', 'That took me by surprise!', 'Goodness!',
+        'Oh, my!', 'What a rush!', 'I felt that everywhere!', 'Gods, what was that?',
+        'I nearly lost my breath!', 'Oh, stars!', 'I can hardly think!',
+        'That caught me off guard!', 'Sweet mercy!', 'Oh, what a jolt!',
+        'I can still feel it!', 'By the Nine!', 'My head is spinning!',
+        'That was sudden!', 'Oh, my heart is racing!',
+    ];
+    $recent = $prepared['recent'] ?? [];
+    $seed = crc32(($prepared['name'] ?? '') . '|' . $prepared['key'][2]);
+    $start = $seed + (1 + $seed % (count($choices) - 1)) * $prepared['count'];
     for ($i = 0; $i < count($choices); ++$i) {
         $next = $choices[($start + $i) % count($choices)];
         if (awwwEstrusCryWords($next, $names) && !awwwEstrusRepeated($next, $recent, true)) {
@@ -110,6 +126,41 @@ function awwwEstrusCryLine(array $prepared, #[SensitiveParameter] string $line, 
         }
     }
     return awwwEstrusCrySound($prepared);
+}
+
+// Only sustained holds near a confirmed count use this shortcut. Entry
+// reactions and quiet stretches still get the full character prompt.
+function awwwEstrusQuickHold(array $offer, string $player): string
+{
+    $straining = awwwEstrusBaseStage($offer['stage']) === 's4';
+    $choices = $straining ? [
+        'There must be a weak spot somewhere.',
+        'If I could just get one arm loose!',
+        'Every time I move, it gets worse.',
+        'Steady now. I need to think.',
+        'Trapped like a rabbit in a snare!',
+        'There has to be a way out of this.',
+    ] : [
+        'My strength is giving out.',
+        'How long can this go on?',
+        'Even breathing takes an effort now.',
+        'I can barely feel my hands.',
+        'I refuse to give up now.',
+        'Just a little longer. I can hold on.',
+    ];
+    if (str_starts_with($offer['set'], 'machine')) {
+        $choices[] = $straining ? 'There must be a catch on this thing!' : 'Those gears just keep turning.';
+    } elseif (str_starts_with($offer['set'], 'tentacle')) {
+        $choices[] = $straining ? 'These coils keep slipping back into place!' : 'Will these things ever loosen their grip?';
+    }
+    $start = crc32($offer['name'] . '|' . $offer['id'] . '|' . $offer['seq']);
+    for ($i = 0; $i < count($choices); ++$i) {
+        $line = $choices[($start + $i) % count($choices)];
+        if (awwwEstrusReactionText($line, $player) && !awwwEstrusRepeated($line, $offer['recent'])) {
+            return $line;
+        }
+    }
+    return '';
 }
 
 // An outcry may be a single word. Keep the speaker's wording in one short
@@ -162,7 +213,8 @@ function awwwEstrusCrySound(array $prepared, string $input = ''): string
 // Authorize one complete native frame, including any alternate speech text.
 function awwwEstrusSpeechWire(string $name, Closure $accept): Closure
 {
-    return static function (string $chunk, int $flags = 0) use ($name, $accept): string {
+    $historyDisabled = isset($GLOBALS['PATCH_DONT_STORE_SPEECH_ON_DB']);
+    return static function (string $chunk, int $flags = 0) use ($name, $accept, $historyDisabled): string {
         static $sent = false, $partial = '', $discard = false;
         $result = '';
         $prefix = $name . '|ScriptQueue|';
@@ -183,6 +235,11 @@ function awwwEstrusSpeechWire(string $name, Closure $accept): Closure
                 $result .= $line;
                 continue;
             }
+            // CHIM logs prechat/chat immediately after echo, even if this
+            // filter returns nothing. Only an accepted frame may be logged.
+            if (!$historyDisabled) {
+                $GLOBALS['PATCH_DONT_STORE_SPEECH_ON_DB'] = true;
+            }
             if ($sent || !str_starts_with($line, $prefix)) {
                 continue;
             }
@@ -191,7 +248,13 @@ function awwwEstrusSpeechWire(string $name, Closure $accept): Closure
             if (count($fields) !== 8 || !$accept($fields[0], $fields[4])) {
                 continue;
             }
+            if (!$historyDisabled) {
+                unset($GLOBALS['PATCH_DONT_STORE_SPEECH_ON_DB']);
+            }
+            $GLOBALS['SCRIPTLINE_LISTENER_ATOMIC'] = '';
+            $GLOBALS['SCRIPTLINE_RECHAT_TARGET'] = '';
             $fields[2] = '';
+            $fields[3] = '';
             $fields[6] = 'explicit_disable_rechat';
             $result .= $prefix . implode('/', $fields) . "\r\n";
         }

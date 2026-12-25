@@ -8,6 +8,7 @@ const AWWW_ESTRUS_EVENT = 'ext_passive_awww_estrus';
 const AWWW_ESTRUS_ACTIVE_SECONDS = 300;
 const AWWW_ESTRUS_AFTERMATH_SECONDS = 1800;
 const AWWW_ESTRUS_MAX_SECONDS = 86400;
+const AWWW_ESTRUS_CRY_MAX_AGE_SECONDS = 15;
 const AWWW_ESTRUS_REACTION_COOLDOWN = 25;
 // Includes connector latency and voice synthesis, independent of the next roll.
 const AWWW_ESTRUS_REACTION_LIFETIME = 35;
@@ -188,7 +189,7 @@ function awwwEstrusInterruptReaction(array &$active, int $now): void
     if (isset($active['reaction_id'], $active['reaction_slot']) && $age >= 0 && $age <= AWWW_ESTRUS_REACTION_LIFETIME) {
         $active['interrupted'] = $active['reaction_id'];
     }
-    unset($active['reaction_id']);
+    unset($active['reaction_id'], $active['reaction_origin']);
 }
 
 function awwwEstrusReturnOpportunity(array &$active, string $id, int $now): bool
@@ -199,7 +200,8 @@ function awwwEstrusReturnOpportunity(array &$active, string $id, int $now): bool
         return false;
     }
     $active['deferred'] = ['slot' => $active['reaction_slot'], 'until' => $now + 45];
-    unset($active['reaction_at'], $active['reaction_id'], $active['reaction_slot'], $active['interrupted']);
+    unset($active['reaction_at'], $active['reaction_id'], $active['reaction_origin'],
+        $active['reaction_slot'], $active['interrupted']);
     return true;
 }
 
@@ -251,7 +253,7 @@ function awwwEstrusAdvance(
             if (awwwEstrusBaseStage($active['stage'] ?? '') !== awwwEstrusBaseStage($scene[1])) {
                 // Delivery may trail one forward step. A reversal must never revive old speech.
                 if (!awwwEstrusNextPhase($scene[0], $active['stage'] ?? '', $scene[1])) {
-                    unset($active['reaction_id']);
+                    unset($active['reaction_id'], $active['reaction_origin']);
                 }
                 unset($active['reaction_slot'], $active['deferred'], $active['interrupted']);
                 $active['phase_at'] = $now;
@@ -261,6 +263,18 @@ function awwwEstrusAdvance(
         if (isset($event['count'], $active['set'])) {
             if ($event['count'] > ($active['count'] ?? 0)) {
                 awwwEstrusInterruptReaction($active, $now);
+                // The next passive sample may overtake an exact listener offer.
+                // Remember only observed increases, never infer skipped counts.
+                if (isset($active['count_seq'], $active['count_ts'], $active['count_at'])) {
+                    $active['cry_samples'][$active['count']] = [
+                        'seq' => $active['count_seq'], 'stage' => $active['count_stage'],
+                        'ts' => $active['count_ts'], 'at' => $active['count_at'],
+                    ];
+                    $samples = array_filter($active['cry_samples'],
+                        static fn(array $sample): bool => $sample['at'] >= $now - AWWW_ESTRUS_CRY_MAX_AGE_SECONDS);
+                    ksort($samples, SORT_NUMERIC);
+                    $active['cry_samples'] = array_slice($samples, -16, null, true);
+                }
                 $active['previous_count_ts'] = $active['count_ts'] ?? null;
                 $active['count_at'] = $now;
                 $active['count_ts'] = $event['ts'];
@@ -276,7 +290,8 @@ function awwwEstrusAdvance(
     $active['at'] = $now;
     if ($kind === 'end') {
         $completed = $active;
-        unset($completed['recent_reactions'], $completed['reaction_id'], $completed['reaction_slot'], $completed['deferred'], $completed['interrupted']);
+        unset($completed['recent_reactions'], $completed['reaction_id'], $completed['reaction_origin'],
+            $completed['reaction_slot'], $completed['deferred'], $completed['interrupted']);
         $completed['ended_ts'] = $event['ts'];
         $completed['escape_started'] = $event['escape_started'] ?? null;
         $completed['history_claimed'] = !$dynamic;
