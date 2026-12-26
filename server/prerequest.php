@@ -18,7 +18,7 @@ if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
         if (ob_start($wire, 1)) {
             $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;
             $GLOBALS['AVOID_TTS_CACHE'] = true;
-            $gameRequest[3] = 'A spontaneous reaction to the current situation.';
+            $gameRequest[3] = 'A raw reaction during the Estrus encounter.';
             return;
         }
     }
@@ -45,7 +45,7 @@ try {
             $GLOBALS['awww_estrus_cry_ended'] = $cry['ended'];
             $GLOBALS['awww_estrus_cry_phase'] = $cry['phase'] ?? null;
             $GLOBALS['awww_estrus_cry_event']['recent'] = $cry['recent'];
-            $gameRequest[3] = 'A spontaneous exclamation.';
+            $gameRequest[3] = 'An involuntary climax cry.';
             return;
         }
     }

@@ -1,5 +1,15 @@
 # Awww! to CHIM
 
+## Visceral Estrus stage reactions in 0.1.0-dev.25
+
+**Coming from dev.22, dev.23, or dev.24, update only the Awww! server plugin.** Keep your current Skyrim bridge. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.
+
+- Replaced tame stage and sustained-hold acting directions, reaction cue framing, and `prerequest.php` event labels with visceral wording that matches what is physically happening.
+- Stage and hold cues now include cumulative climax count progression (`forced you to climax once` / `N times`) alongside the updated hold and deferred retry framing.
+- Added `climax cry` alongside `cry of ecstasy` in the cry anti-prompt-leak filter so parroted prompt narration falls back to a varied vocalization.
+
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#visceral-stage-reactions-in-010-dev25).
+
 ## Organic Estrus speech in 0.1.0-dev.24
 
 **Coming from dev.22 or dev.23, update only the Awww! server plugin.** Keep your current Skyrim bridge. If you use an older listener, install the matching game files as well. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.

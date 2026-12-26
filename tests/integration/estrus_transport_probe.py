@@ -1107,7 +1107,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         assert stage(3, new_pose, **ff_turn) == [] and not cue.exists()
         assert quick_frame(stage(3, new_pose, mode="hold", **ff_turn,
                      answer=lambda token: ff_packet("proof", "75-2", challenge=token)), ff) == "I can still think!"
-        assert "going on for a while" in cue.read_text() and "concentration" in cue.read_text()
+        assert "relentless assault has dragged on" in cue.read_text() and "relentless thrusting" in cue.read_text()
         assert stage(3, new_pose, mode="hold", **ff_turn) == []
         # An accepted native callback can arrive without its matching count packet.
         # Even once that request times out, an interrupted stage must remain cancelled.

@@ -100,7 +100,9 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
         foreach (['Ah, rOoK!', 'Hawke!', 'Actor A!', 'You startled me!', 'Help me!', 'Dragonborn!',
             '*gasps*', '[startled]', 'Look|command', 'My/voice', "First\nSecond", 'Ah! Another sentence.',
             'First! Second! Third!',
-            'An unexpected cry of ecstasy escapes you.', 'I really cannot believe this is happening all over again!'] as $unsafe) {
+            'An unexpected cry of ecstasy escapes you.',
+            'An involuntary climax cry escapes.',
+            'I really cannot believe this is happening all over again!'] as $unsafe) {
             $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
             require __DIR__ . '/../server/prompts.php';
             $render = $GLOBALS['PROMPTS'][$gameRequest[0]]['extra']['transformer'];
@@ -126,6 +128,30 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
         awwwEstrusReactionDirection('s46', true) !== awwwEstrusReactionDirection('s4', false) &&
         awwwEstrusReactionDirection('s46', true) !== awwwEstrusReactionDirection('s62', true),
         'variations preserve the emotional beat, long holds change it');
+    $allDirections = implode(' ', array_merge($directions, [
+        awwwEstrusReactionDirection('s41', true),
+        awwwEstrusReactionDirection('s61', true),
+    ]));
+    foreach (['moment of concentration', 'private source of courage', 'flicker of defiance', 'flash of indignation'] as $tame) {
+        check(!str_contains(strtolower($allDirections), $tame), "reaction directions exclude tame phrase: $tame");
+    }
+    check(function_exists('awwwEstrusReactionCue'), 'reaction cue helper exists');
+    if (function_exists('awwwEstrusReactionCue')) {
+        $entryCue = awwwEstrusReactionCue(['set' => 'tentacle02', 'stage' => 's43', 'hold' => false, 'count' => 0]);
+        $onceCue = awwwEstrusReactionCue(['set' => 'tentacle02', 'stage' => 's43', 'hold' => false, 'count' => 1]);
+        $holdCue = awwwEstrusReactionCue(['set' => 'tentacle02', 'stage' => 's43', 'hold' => true, 'count' => 3, 'deferred' => true]);
+        check(str_contains($entryCue, 'raw, visceral, and unfiltered, never polite or mild') &&
+            !str_contains($entryCue, 'forced you to climax'),
+            'entry reaction cue uses visceral register without phantom climax count');
+        check(str_contains($onceCue, 'forced you to climax once'),
+            'reaction cue notes a single forced climax');
+        check(str_contains($holdCue, 'forced you to climax 3 times') &&
+            str_contains($holdCue, 'relentless assault has dragged on') &&
+            !str_contains($holdCue, 'going on for a while') &&
+            str_contains($holdCue, 'ragged breath') &&
+            !str_contains($holdCue, 'A quieter moment opens'),
+            'hold and deferred reaction cues reflect cumulative toll and raw register');
+    }
 
     $recent = [awwwEstrusReactionSignature('Hark - foul writhing dark!')];
     check(awwwEstrusRepeated('Aaagh - foul crawling dark!', $recent) &&

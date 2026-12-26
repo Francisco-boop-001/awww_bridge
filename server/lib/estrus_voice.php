@@ -6,24 +6,48 @@ function awwwEstrusReactionDirection(string $stage, bool $hold): string
 {
     $phase = awwwEstrusBaseStage($stage);
     if ($hold && $phase === 's4') {
-        return 'Let the initial resistance turn into a moment of concentration. Try to steady yourself.';
+        return 'The relentless thrusting will not stop—let physical strain, breathlessness, or slipping control show.';
     }
     if ($hold && $phase === 's6') {
-        return 'Let fatigue show in a broken thought, without repeating an earlier plea.';
+        return 'Enduring wave after wave is breaking your focus—let ragged breath, helplessness, or raw desperation slip out.';
     }
     return match ($phase) {
-        's1' => 'Let sudden surprise interrupt a thought.',
-        's2' => 'Show the frustration of discovering how little you can move.',
-        's3' => 'Let a flash of indignation or vulnerability come through.',
-        's4' => 'Channel the strain into a flicker of defiance.',
-        's5' => 'Let a moment of alarm break through your composure.',
-        's6' => 'Draw on a private source of courage as your strength wears thin.',
-        's7' => 'Convey how hard it is to hold on to a coherent thought.',
-        's9' => 'Let the exhaustion register in a quiet, unfinished thought.',
-        'e1', 'e4', 'e6', 'e8' => 'Let a sudden chance to escape sharpen your resolve.',
-        'e11', 'e41', 'e61', 'e81' => 'Let the first instant of freedom bring relief or disbelief.',
+        's1' => 'React to the sudden ambush as it grabs you—shock, panic, or a sharp curse.',
+        's2' => 'React to being pinned helplessly and unable to tear your limbs free.',
+        's3' => 'React to your clothes being torn away—raw humiliation, dread, or fury at being left bare.',
+        's4' => 'React to the brutal, relentless penetration—strain, disbelief, raw defiance, or a ragged gasp.',
+        's5' => 'React with sharp alarm and physical shock as it drives deeper and harder.',
+        's6' => 'Your strength is giving out under the relentless assault—let raw exhaustion, dread, or broken grit show.',
+        's7' => 'The sensation is overwhelming your senses—show how close you are to losing coherence.',
+        's9' => 'It finally let go—let the trembling, flushed, spent aftermath spill out in a quiet, shaky thought.',
+        'e1', 'e4', 'e6', 'e8' => 'A frantic opening to rip free—let desperate urgency and physical effort drive the words.',
+        'e11', 'e41', 'e61', 'e81' => 'Torn loose at last—let ragged relief, shock, or shaken disbelief break out.',
         default => '',
     };
+}
+
+function awwwEstrusReactionCue(array $offer): string
+{
+    $source = awwwEstrusSource($offer['set']);
+    $phase = awwwEstrusPhase($offer['set'], $offer['stage'], true, true);
+    $count = max(0, (int) ($offer['count'] ?? 0));
+    $climax = match (true) {
+        $count === 1 => 'It has already forced you to climax once. ',
+        $count > 1 => "It has already forced you to climax {$count} times. ",
+        default => '',
+    };
+    $timing = !empty($offer['hold']) ? 'This relentless assault has dragged on without letting up. ' : '';
+    $direction = awwwEstrusReactionDirection($offer['stage'], !empty($offer['hold']));
+    if (!empty($offer['deferred'])) {
+        $direction .= ' Catch a ragged breath and react aloud to what is still happening to your body right now.';
+    }
+    return "You are caught by {$source}. {$phase} {$climax}{$timing}{$direction} " .
+        "React aloud in your own voice and personality — raw, visceral, and unfiltered, never polite or mild. " .
+        "Find fresh words and rhythm. Avoid repeating earlier openings, imagery, prayers, or refrains. " .
+        "Give one brief, breathless reaction, up to two short sentences and 18 words total. " .
+        "It has no addressee. No names, second person, requests, replies, narration, or actions. " .
+        "Do not assume anyone caused this or is present. Do not act out a climax peak itself — leave that for climax cries. " .
+        "Speak a short thought in words; a gasp alone is not enough.";
 }
 
 // Fingerprint words without storing generated dialogue in the encounter.
@@ -120,7 +144,7 @@ function awwwEstrusCryWords(string $line, array $names): bool
     }
     $words = preg_match_all("/\p{L}[\p{L}\p{M}]*(?:['’][\p{L}\p{M}]+)*/u", $line);
     if ($words < 1 || $words > 8 ||
-        preg_match('/\b(?:you|your|yours|yourself|yourselves|thee|thou|thy|dragonborn|dovahkiin|dova|help me|save me|cry of ecstasy)\b/iu', $line)) {
+        preg_match('/\b(?:you|your|yours|yourself|yourselves|thee|thou|thy|dragonborn|dovahkiin|dova|help me|save me|cry of ecstasy|climax cry)\b/iu', $line)) {
         return false;
     }
     foreach ($names as $name) {

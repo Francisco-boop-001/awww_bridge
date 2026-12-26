@@ -8,21 +8,9 @@ if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
         terminate();
         exit;
     }
-    $source = awwwEstrusSource($offer['set']);
-    $phase = awwwEstrusPhase($offer['set'], $offer['stage'], true, true);
-    $timing = $offer['hold'] ? 'This has been going on for a while. ' : '';
-    $direction = awwwEstrusReactionDirection($offer['stage'], $offer['hold']);
-    if (!empty($offer['deferred'])) {
-        $direction .= ' A quieter moment opens. React to what is still happening now.';
-    }
     $GLOBALS['PROMPTS'][$gameRequest[0]] = [
         'cue' => [
-            "The cause is {$source}. {$phase} {$timing}{$direction} React aloud in your own voice and personality. " .
-            "Find fresh words and rhythm. Avoid repeating earlier openings, imagery, prayers or refrains. " .
-            "Give one brief spontaneous reaction, up to two short sentences and 18 words total. " .
-            "It has no addressee. No names, second person, requests, replies, narration or actions. " .
-            "Do not assume anyone caused this or is present. Do not describe or imitate a climax. " .
-            "Speak a short thought in words. A gasp alone is not a comment.",
+            awwwEstrusReactionCue($offer),
         ],
         'extra' => [
             // The connector budget covers reasoning and the entire JSON object. Limit speech below.

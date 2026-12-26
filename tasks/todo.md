@@ -163,3 +163,20 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - Preserved all `dev.23` lock-freedom, count-ticket ordering, 3s reorder grace, 15s freshness deadline, stall expiry, mute switches, and `PATCH_DONT_STORE_SPEECH_ON_DB` history suppression.
 - Verified in `DwemerAI4Skyrim3-test2`: PHP lint passed across all server/test files, `tests/run.php` passed (`OK 512 checks`), Python ESP/package tests passed (3/3), Papyrus contract checks passed (3/3), `unified_actor_pg.php` passed (`OK 80 isolated PostgreSQL actor integration checks`), and the full network-isolated CHIM HTTP transport probe passed including 31 settings checks and 12 ordered organic cries + 5 organic long-stage holds.
 - Bumped version to `0.1.0-dev.24` (server-only update; reuses the five `dev.22` Skyrim runtime files). `awww_bridge-0.1.0-dev.24.dwpkg` SHA-256: `a8c201d9b1d74aabd99aae79ddd3b12d5c4e1bbe8a328b46202ab074cede5cf1`. `AwwwCHIMBridge-0.1.0-dev.24.zip` SHA-256: `70aa6169ef0d90b8885465442987d11ae0a60a8ee2749c9fcdd9f2cd4acda421`. `chim-plugin.tar.gz` SHA-256: `c1da9f61ef0d0c894d2cf8175ef78a366fae312a7fbc69d4c45b95d5f09bc51d`. Live LLM tone, connector latency against the 15s deadline, and audible Skyrim playback require an in-game/live-model test.
+
+# Replace tame stage/hold reaction framing and request labels
+
+- [x] Add failing unit tests for visceral stage/hold directions, reaction cue (with climax progression, hold, and deferred phrasing), and `climax cry` prompt-leak filtering.
+- [x] Extract `awwwEstrusReactionCue()` and rewrite `awwwEstrusReactionDirection()` + `awwwEstrusCryWords()` in `server/lib/estrus_voice.php`, call `awwwEstrusReactionCue()` from `server/prompts.php`, and update `server/prerequest.php` labels.
+- [x] Update `tests/integration/estrus_transport_probe.py` hold-cue assertion.
+- [x] Verify with PHP lint, `tests/run.php`, Python unit tests, Papyrus contracts, `unified_actor_pg.php`, and the isolated CHIM HTTP transport probe.
+- [x] Record review notes (keep `manifest.json` at `0.1.0-dev.24` until requested).
+
+## Review
+
+- Replaced all tame stage and sustained-hold acting directions in `awwwEstrusReactionDirection()` with visceral phrasing matching `awwwEstrusPhase()`.
+- Extracted pure `awwwEstrusReactionCue(array $offer)` in `server/lib/estrus_voice.php` (called by `server/prompts.php`) with cumulative climax count (`forced you to climax once` / `N times`), visceral register (`raw, visceral, and unfiltered, never polite or mild`), and updated hold/deferred wording.
+- Updated `server/prerequest.php` event labels from `'A spontaneous reaction to the current situation.'` to `'A raw reaction during the Estrus encounter.'` and from `'A spontaneous exclamation.'` to `'An involuntary climax cry.'`.
+- Added `climax cry` alongside `cry of ecstasy` in `awwwEstrusCryWords()`'s anti-prompt-leak reject regex.
+- Verified in `DwemerAI4Skyrim3-test2`: PHP lint passed, `tests/run.php` passed (`OK 521 checks`), Python tests passed (3/3), Papyrus contracts passed (3/3), `unified_actor_pg.php` passed (`OK 80 isolated PostgreSQL actor integration checks`), and the full network-isolated CHIM HTTP transport probe passed (31 settings checks, 12 ordered organic cries, 5 organic long-stage holds in 3.3s).
+- Bumped version to `0.1.0-dev.25` (server-only update; reuses the five `dev.22` Skyrim runtime files). `awww_bridge-0.1.0-dev.25.dwpkg` SHA-256: `22f51526e57e880e8a0d92f2b36d517975b7dc419417f4e77ec12d60a65fa0a3`. `AwwwCHIMBridge-0.1.0-dev.25.zip` SHA-256: `23e075751afd4c568040b306dd80e2c8f39affd36ec4be871907a9b6d2cbc2e6`. `chim-plugin.tar.gz` SHA-256: `558322dde7172641cf7bb037ad87eeff281721f1c9df7c5154adc5a363918cce`.

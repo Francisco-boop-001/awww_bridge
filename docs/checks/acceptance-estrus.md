@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current build is [0.1.0-dev.24](#organic-speech-in-010-dev24). Earlier sections record the checks for each build.
+The current build is [0.1.0-dev.25](#visceral-stage-reactions-in-010-dev25). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -233,3 +233,19 @@ This server update removes all canned Estrus cry and sustained-hold replies and 
 All 19 extracted server files matched `server/` byte-for-byte. Verified PHP lint, `tests/run.php` (512 checks), Python ESP and package tests (3/3), Papyrus source contracts (3/3), isolated PostgreSQL actor checks (80 checks), and the full network-isolated CHIM HTTP transport probe against the extracted `chim-plugin.tar.gz` (including 31 settings checks, 12 ordered organic cries, and 5 organic long-stage holds with `FORCE_MAX_TOKENS` unset, `AVOID_TTS_CACHE` enabled, and cry prompt bloat cleared).
 
 The server package SHA-256 is a8c201d9b1d74aabd99aae79ddd3b12d5c4e1bbe8a328b46202ab074cede5cf1. The complete ZIP SHA-256 is 70aa6169ef0d90b8885465442987d11ae0a60a8ee2749c9fcdd9f2cd4acda421. Live model tone, connector latency against the 15-second deadline, and audible Skyrim playback require a gameplay test.
+
+## Visceral stage reactions in 0.1.0-dev.25
+
+This server update replaces tame stage and sustained-hold acting directions, reaction cue framing, and `prerequest.php` event labels with raw, visceral phrasing matching `awwwEstrusPhase()`. It also adds cumulative climax count progression to stage/hold cues and blocks parroting `"climax cry"` alongside `"cry of ecstasy"`. It reuses the five dev.22 Skyrim runtime files.
+
+### Disposable gameplay check
+
+1. Update only the Awww! server plugin to `0.1.0-dev.25` (keep the dev.22–dev.24 game bridge). Set spontaneous reaction chance to 100% and cooldown to 25 seconds for testing, noting the original values.
+2. Start a Tentacle01 or Tentacle02 encounter. Check that entry, hold (`s4`/`s6`), and aftermath reactions match the intensity of the physical situation and reflect prior forced climaxes instead of polite or heroic barks.
+3. Verify cries remain brief, raw, unaddressed, and free of prompt-leak narration, and restore both original settings afterward.
+
+### Offline results for dev.25
+
+All 19 extracted server files matched `server/` byte-for-byte. Verified PHP lint, `tests/run.php` (521 checks), Python ESP and package tests (3/3), Papyrus source contracts (3/3), isolated PostgreSQL actor checks (80 checks), and the full network-isolated CHIM HTTP transport probe against the extracted `chim-plugin.tar.gz` (including 31 settings checks, 12 ordered organic cries, and 5 organic long-stage holds with the updated visceral hold cue).
+
+The server package SHA-256 is 22f51526e57e880e8a0d92f2b36d517975b7dc419417f4e77ec12d60a65fa0a3. The complete ZIP SHA-256 is 23e075751afd4c568040b306dd80e2c8f39affd36ec4be871907a9b6d2cbc2e6. Live model tone, connector latency against the 15-second deadline, and audible Skyrim playback require a gameplay test.
