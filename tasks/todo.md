@@ -180,3 +180,22 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - Added `climax cry` alongside `cry of ecstasy` in `awwwEstrusCryWords()`'s anti-prompt-leak reject regex.
 - Verified in `DwemerAI4Skyrim3-test2`: PHP lint passed, `tests/run.php` passed (`OK 521 checks`), Python tests passed (3/3), Papyrus contracts passed (3/3), `unified_actor_pg.php` passed (`OK 80 isolated PostgreSQL actor integration checks`), and the full network-isolated CHIM HTTP transport probe passed (31 settings checks, 12 ordered organic cries, 5 organic long-stage holds in 3.3s).
 - Bumped version to `0.1.0-dev.25` (server-only update; reuses the five `dev.22` Skyrim runtime files). `awww_bridge-0.1.0-dev.25.dwpkg` SHA-256: `22f51526e57e880e8a0d92f2b36d517975b7dc419417f4e77ec12d60a65fa0a3`. `AwwwCHIMBridge-0.1.0-dev.25.zip` SHA-256: `23e075751afd4c568040b306dd80e2c8f39affd36ec4be871907a9b6d2cbc2e6`. `chim-plugin.tar.gz` SHA-256: `558322dde7172641cf7bb037ad87eeff281721f1c9df7c5154adc5a363918cce`.
+
+# Fix false-positive cry fallbacks and dropped reactions from live logs
+
+- [x] Add failing regression tests reproducing Twilla's live cries (`78566`–`78573`) and reactions (`78565`, `78568`).
+- [x] Keep contractions/possessives whole in `awwwEstrusReactionSignature()`, compare overlap against `max()` in `awwwEstrusRepeated()`, add `i'm it's` to filler words, and raise `awwwEstrusCryWords()` limit to 14 words.
+- [x] Ignore ellipses (`... `) when counting sentence breaks in `awwwEstrusReactionText()`.
+- [x] Update cry and reaction cues to override CHIM's global 30–70 word rule and keep cries in one unbroken breath; update `estrus_transport_probe.py` word bound.
+- [x] Verify with PHP lint, `tests/run.php`, Python unit tests, Papyrus contracts, `unified_actor_pg.php`, and the isolated CHIM HTTP transport probe.
+- [x] Record review notes (keep `manifest.json` at `0.1.0-dev.25` until requested).
+
+## Review
+
+- Live `DwemerAI4Skyrim3` log analysis (`78564`–`78573`, Twilla Thistlewink) proved the model generated strong organic lines, not monosyllables:
+  - `78566`, `78567`, `78569`, `78570`, `78572` were falsely flagged as repeats of `78564` (`"Oblivion's rafters - ah!"`) because `awwwEstrusReactionSignature()` split apostrophes (`oblivion` + `s`) and `awwwEstrusRepeated()` compared against `min(count($current), count($other))`.
+  - `78573` (`"Oblivion take -  ahh! Seven -  seven and I'm still shaking!"`) was 9 words and rejected by the 8-word ceiling.
+  - `78565` was falsely flagged as a repeat of `"Cold brass on my knees!"` by the same `min()` check; `78568` (`"Brass... still going... my laces have given up before my spine does."`) was rejected because `... ` matched `/[.!?]+\s+\p{L}/u` as two sentence breaks; `78571` passed the filters and only yielded to the `78572` cry two seconds later.
+- Fixed all three root causes in `server/lib/estrus_voice.php`, `server/lib/estrus_reaction.php`, and `server/prompts.php`.
+- Verified in `DwemerAI4Skyrim3-test2`: PHP lint passed, `tests/run.php` passed (`OK 528 checks`), Python tests passed (3/3), Papyrus contracts passed (3/3), `unified_actor_pg.php` passed (`OK 80 isolated PostgreSQL actor integration checks`), and the full network-isolated CHIM HTTP transport probe passed (31 settings checks, 12 ordered organic cries, 5 organic long-stage holds in 3.4s).
+- Bumped version to `0.1.0-dev.26` (server-only update; reuses the five `dev.22` Skyrim runtime files). `awww_bridge-0.1.0-dev.26.dwpkg` SHA-256: `4bbfb9fb1bb33e513824b2636eacc3d61c8d983548b4aac4513fa41ff6b28ae1`. `AwwwCHIMBridge-0.1.0-dev.26.zip` SHA-256: `cff3364687f8ce3a6ed7d0c6ab5db4b66d7e4ae569715caf7c1bf1ad3cb15a10`. `chim-plugin.tar.gz` SHA-256: `75b5d2ed2c0e1ac8110b3ac545f1c920d8bd6678794dac13a187384af68d3daa`.

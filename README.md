@@ -1,5 +1,15 @@
 # Awww! to CHIM
 
+## Filter fixes for organic Estrus speech in 0.1.0-dev.26
+
+**Coming from dev.22, dev.23, dev.24, or dev.25, update only the Awww! server plugin.** Keep your current Skyrim bridge. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.
+
+- Fixed false-positive repeat fallbacks by keeping contractions and possessives whole in word fingerprints and comparing overlap against `max(...)` instead of `min(...)`, adding `i'm` and `it's` to filler words.
+- Stopped counting mid-sentence ellipses (`... `) as sentence breaks in stage and hold reactions.
+- Raised the cry word ceiling from 8 to 14 words and updated cry and reaction cues to override CHIM's global reply-length rule while keeping cries in one unbroken breath.
+
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#filter-fixes-in-010-dev26).
+
 ## Visceral Estrus stage reactions in 0.1.0-dev.25
 
 **Coming from dev.22, dev.23, or dev.24, update only the Awww! server plugin.** Keep your current Skyrim bridge. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.

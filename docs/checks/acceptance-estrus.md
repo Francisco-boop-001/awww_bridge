@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current build is [0.1.0-dev.25](#visceral-stage-reactions-in-010-dev25). Earlier sections record the checks for each build.
+The current build is [0.1.0-dev.26](#filter-fixes-in-010-dev26). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -249,3 +249,19 @@ This server update replaces tame stage and sustained-hold acting directions, rea
 All 19 extracted server files matched `server/` byte-for-byte. Verified PHP lint, `tests/run.php` (521 checks), Python ESP and package tests (3/3), Papyrus source contracts (3/3), isolated PostgreSQL actor checks (80 checks), and the full network-isolated CHIM HTTP transport probe against the extracted `chim-plugin.tar.gz` (including 31 settings checks, 12 ordered organic cries, and 5 organic long-stage holds with the updated visceral hold cue).
 
 The server package SHA-256 is 22f51526e57e880e8a0d92f2b36d517975b7dc419417f4e77ec12d60a65fa0a3. The complete ZIP SHA-256 is 23e075751afd4c568040b306dd80e2c8f39affd36ec4be871907a9b6d2cbc2e6. Live model tone, connector latency against the 15-second deadline, and audible Skyrim playback require a gameplay test.
+
+## Filter fixes in 0.1.0-dev.26
+
+This server update fixes three live-log filter defects that caused organic Estrus cries to fall back to monosyllables and stage/hold reactions to drop silently. It reuses the five dev.22 Skyrim runtime files.
+
+### Disposable gameplay check
+
+1. Update only the Awww! server plugin to `0.1.0-dev.26` (keep the dev.22–dev.25 game bridge).
+2. Run a sustained Estrus encounter (e.g. `Machine01` or `Tentacle01`) with a companion whose cries share a character catchphrase or possessive opener (e.g. `"Oblivion's..."`). Verify distinct cries survive intact instead of collapsing to vocal fallbacks, and 9–14 word cries pass through.
+3. Confirm breathless stage/hold reactions containing mid-sentence ellipses (`... `) reach playback without being silently dropped.
+
+### Offline results for dev.26
+
+All 19 extracted server files matched `server/` byte-for-byte. Verified PHP lint, `tests/run.php` (528 checks including the live Twilla regressions), Python ESP and package tests (3/3), Papyrus source contracts (3/3), isolated PostgreSQL actor checks (80 checks), and the full network-isolated CHIM HTTP transport probe against the extracted `chim-plugin.tar.gz` (including 31 settings checks, 12 ordered organic cries, and 5 organic long-stage holds).
+
+The server package SHA-256 is 4bbfb9fb1bb33e513824b2636eacc3d61c8d983548b4aac4513fa41ff6b28ae1. The complete ZIP SHA-256 is cff3364687f8ce3a6ed7d0c6ab5db4b66d7e4ae569715caf7c1bf1ad3cb15a10. Live model wording and audible Skyrim playback require a gameplay test.

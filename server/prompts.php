@@ -48,8 +48,9 @@ $GLOBALS['AVOID_TTS_CACHE'] = true;
 $GLOBALS['PROMPTS'][$gameRequest[0]] = [
     'cue' => [
         $opening . "Let out one raw, involuntary climax cry into the air — breathless, visceral, and unfiltered, never polite or mild. " .
-        "It has no addressee. Let your own voice and personality shape it: a broken gasp, moan, curse, or ragged handful of words in one breath (at most 8 words). " .
-        awwwEstrusCryDirection($prepared) . " Use fresh wording; avoid repeating earlier cries, prayers, or refrains. " .
+        "It has no addressee. Override normal reply length: keep it to one unbroken breath of 3 to 12 words using commas or dashes rather than separate sentences. " .
+        "Let your own voice and personality shape it: a broken gasp, moan, curse, or ragged handful of words. " .
+        awwwEstrusCryDirection($prepared) . " Vary your opening exclamation; avoid repeating earlier cries, catchphrases, prayers, or refrains. " .
         "No names, second person, requests, narration, actions, or follow-up.",
     ],
     'extra' => [

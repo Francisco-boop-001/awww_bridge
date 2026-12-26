@@ -264,7 +264,7 @@ function awwwEstrusReactionText(string $text, string $player): bool
     $spoken = array_filter($words[0], static fn(string $word): bool =>
         !preg_match('/\A(?:[ah]+|[oh]+|[uh]+|[mnhg]+|g+a+h*|u+g+h+|o+w+|o+o+f+|e+h+)\z/iD', $word));
     return $spoken !== [] && preg_match_all('/\S+/u', $text) <= 18 &&
-        preg_match_all('/[.!?]+\s+\p{L}/u', $text) <= 1 &&
+        preg_match_all('/(?<!\.)\.(?!\.)\s+\p{L}|[!?]+\s+\p{L}/u', $text) <= 1 &&
         ($player === '' || stripos($text, $player) === false) &&
         preg_match('/[\r\n|\/]|\b(?:you|your|yours|yourself|help me|save me|dragonborn)\b/iu', $text) === 0;
 }

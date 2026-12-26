@@ -61,6 +61,8 @@ declare(strict_types=1);
     check(str_contains($out, $short . '/fear///') && str_contains($out, '/explicit_disable_rechat/'),
         'two short breath groups and over ten words fit one ambient frame');
     check(awwwEstrusReactionText(str_repeat('word ', 18), 'Hawke'), '18 words fit');
+    check(awwwEstrusReactionText('Brass... still going... my laces have given up before my spine does.', 'Hawke'),
+        'mid-sentence ellipses do not count as extra sentences');
     $filter = awwwEstrusReactionWire('Actor A', 'Hawke', static fn() => false);
     check($filter($line) === '', 'a cry or scene change during synthesis cancels the queued speech');
     $filter = awwwEstrusReactionWire('Actor A', 'Hawke', static fn() => true);

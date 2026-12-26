@@ -904,7 +904,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             assert "personality" in result["cue"], result
             assert "rings out" not in result["data"]
             assert result["history_clean"], "old dialogue leaked into outcry prompt"
-            assert sound and len(sound.split()) <= 8, sound
+            assert sound and len(sound.split()) <= 14, sound
             assert result["audio"] == [[sound, sound, sound]], "one matching TTS, subtitle and history entry"
             if veto:
                 assert not frames, frames

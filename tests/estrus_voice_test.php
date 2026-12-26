@@ -102,7 +102,7 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
             'First! Second! Third!',
             'An unexpected cry of ecstasy escapes you.',
             'An involuntary climax cry escapes.',
-            'I really cannot believe this is happening all over again!'] as $unsafe) {
+            'I really cannot believe this is happening all over again and it just keeps going on forever!'] as $unsafe) {
             $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
             require __DIR__ . '/../server/prompts.php';
             $render = $GLOBALS['PROMPTS'][$gameRequest[0]]['extra']['transformer'];
@@ -162,6 +162,26 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
     check(awwwEstrusRepeated('Cold stone, let me fall! Let me breathe, just once!', $refrain),
         'a refrain with a new preamble stays a repeat');
     check(!str_contains(json_encode($recent), 'writhing'), 'signatures contain no dialogue text');
+
+    // Live Twilla regressions: contractions/possessives + shared opener must not turn cries into vocal fallbacks.
+    $liveCryBase = ['key' => [42, 'FEA18820', '1415152657-3', null], 'name' => 'Twilla Thistlewink', 'count' => 2,
+        'recent' => [awwwEstrusReactionSignature("Oblivion's rafters - ah!")]];
+    foreach ([
+        "Oblivion's rafters -  oh gods, I'm coming apart again!",
+        "Oblivion's - gods - my spine's melting - ahh, not again!",
+        "Oblivion's rafters - ahh, gods, I'm shattering again!",
+    ] as $freshCry) {
+        check(awwwEstrusCryLine($liveCryBase, $freshCry, ['Hawke', 'Twilla Thistlewink']) === $freshCry,
+            'distinct organic cry sharing a short opener must survive');
+    }
+    check(awwwEstrusVocalization(awwwEstrusCryLine($liveCryBase, "Oblivion's rafters - ah!", ['Hawke', 'Twilla Thistlewink'])),
+        'verbatim cry repeat still falls back to a vocalization');
+    $nineWordCry = "Oblivion take -  ahh! Seven -  seven and I'm still shaking!";
+    check(awwwEstrusCryLine($liveCryBase, $nineWordCry, ['Hawke', 'Twilla Thistlewink']) === $nineWordCry,
+        'nine-word organic cry survives within the 14-word ceiling');
+    $liveReactRecent = [awwwEstrusReactionSignature('Cold brass on my knees!')];
+    check(!awwwEstrusRepeated("Steady... brass doesn't tire, and my knees are about to give out before it does.", $liveReactRecent),
+        'distinct longer reaction sharing two nouns with a short prior line must survive');
 
     $filter = awwwEstrusCryWire('Actor A', 'Ah!');
     $frame = "Actor A|ScriptQueue|Ah!/fear/Hawke///1/Lydia/abc\r\n";

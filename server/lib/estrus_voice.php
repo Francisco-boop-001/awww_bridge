@@ -44,16 +44,18 @@ function awwwEstrusReactionCue(array $offer): string
     return "You are caught by {$source}. {$phase} {$climax}{$timing}{$direction} " .
         "React aloud in your own voice and personality — raw, visceral, and unfiltered, never polite or mild. " .
         "Find fresh words and rhythm. Avoid repeating earlier openings, imagery, prayers, or refrains. " .
-        "Give one brief, breathless reaction, up to two short sentences and 18 words total. " .
+        "Override normal reply length: give one brief, breathless reaction, up to two short sentences and 18 words total. " .
         "It has no addressee. No names, second person, requests, replies, narration, or actions. " .
         "Do not assume anyone caused this or is present. Do not act out a climax peak itself — leave that for climax cries. " .
         "Speak a short thought in words; a gasp alone is not enough.";
 }
 
 // Fingerprint words without storing generated dialogue in the encounter.
+// Keep contractions and possessives whole so apostrophes do not inflate token overlap.
 function awwwEstrusReactionSignature(#[SensitiveParameter] string $text): array
 {
-    preg_match_all('/[\p{L}\p{N}]+/u', mb_strtolower($text, 'UTF-8'), $matches);
+    $normalized = mb_strtolower(str_replace('’', "'", $text), 'UTF-8');
+    preg_match_all("/\p{L}[\p{L}\p{M}]*(?:['][\p{L}\p{M}]+)*|\p{N}+/u", $normalized, $matches);
     return array_map(static fn(string $word): string => substr(hash('sha256', $word), 0, 16),
         array_slice($matches[0], 0, 36));
 }
@@ -71,7 +73,7 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent, b
     if (!$words) {
         return true;
     }
-    $common = awwwEstrusReactionSignature('the a an it is was are this that my I am and to of in on me for no not again' .
+    $common = awwwEstrusReactionSignature("the a an it is was are this that my I am i'm it's and to of in on me for no not again" .
         ($cry ? ' ah hah oh ohh ooh aah huh ugh ngh' : ''));
     $content = static fn(array $tokens): array => array_values(array_unique(array_diff($tokens, $common)));
     $current = $content($words);
@@ -85,7 +87,7 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent, b
             return true;
         }
         $shared = count(array_intersect($current, $other));
-        if ($shared >= 2 && 2 * $shared >= min(count($current), count($other))) {
+        if ($shared >= 2 && 2 * $shared >= max(count($current), count($other))) {
             return true;
         }
         // Also catch a borrowed run of four words within a longer, otherwise different sentence.
@@ -143,7 +145,7 @@ function awwwEstrusCryWords(string $line, array $names): bool
         return false;
     }
     $words = preg_match_all("/\p{L}[\p{L}\p{M}]*(?:['’][\p{L}\p{M}]+)*/u", $line);
-    if ($words < 1 || $words > 8 ||
+    if ($words < 1 || $words > 14 ||
         preg_match('/\b(?:you|your|yours|yourself|yourselves|thee|thou|thy|dragonborn|dovahkiin|dova|help me|save me|cry of ecstasy|climax cry)\b/iu', $line)) {
         return false;
     }
