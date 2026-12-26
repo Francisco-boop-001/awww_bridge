@@ -1,15 +1,21 @@
-# Awww! Journal for CHIM 4 beta.1
+# Awww! Journal 0.2.0-beta.2 for CHIM 4 beta.1
 
-Use a new Skyrim save and a fresh CHIM database as required by the CHIM beta.1 release. In the beta test profile, disable the previous Awww! bridge and install one beta ZIP beside Awww!. Choose the standalone ZIP for touch history or the combined ZIP for touch history and Estrus. CHIM uploads the game's `awww-bridge` server plugin when the client and server connect.
+Install one ZIP in your CHIM 4.0.0-beta.1 test profile beside Awww!. Choose the combined ZIP to use Estrus too. Replace both the Awww! game script and its CHIM server plugin together. For a move from CHIM Legacy or an earlier CHIM beta, follow CHIM's new-save and empty-database requirements. [CHIM 4 beta.1 release](https://github.com/Dwemer-Dynamics/CHIM/releases/tag/v4.0.0-beta.1)
 
-## In Skyrim
+## Updating the bridge
 
-1. Load the test save and enable **Awww! Journal** in CHIM's Server Plugins. Open it from CHIM's in-game Plugins window.
-2. Complete an Awww! interaction with an NPC CHIM already manages. Refresh the journal and check for one scene matching the exact actor. To check private recall, direct a text or voice turn to that actor with Rechat off.
-3. Repeat with a registered spawned `FF` actor. The first qualifying scene records a private marker on that actor. Save after the scene, reload, and direct another turn to the same actor. If the test profile gives a replacement the same runtime reference, verify that only the original saved instance gets its scene history.
-4. Test a Narrator turn and a direct turn to a different actor. In both cases the original actor's scene should stay private.
-5. Department can show the journal when both plugins are enabled. The combined ZIP installs the independent Estrus plugin, which you enable and configure separately in CHIM.
+Skyrim now saves a witness of the recent Awww! scene keys in the plugin quest. The Awww! journal and private recall use that witness across loads. A native timeline receipt can remain stored without belonging to the current Skyrim save. The bridge keeps earlier records and excludes receipts without a witness from the Awww! journal and prompts. This includes entries made before this repair. Actor markers and the ESP and SEQ identifiers stay compatible with the previous bridge build.
 
-Open the server's **Awww! Journal** page or its NPC editor tab to inspect stored observations. Awww! records history and contributes actor-specific memory to player-directed turns. Scene recording and recall have independent settings under CHIM's Server Plugins.
+Awww! keeps a witness for the most recent 112 submitted scene keys. Wait until Skyrim finishes loading. If **Awww! Journal** is waiting for Skyrim, give the startup retries a few seconds and select **Show journal** again. If CHIM was disconnected during those retries, finish one qualifying touch or reload after reconnecting, then refresh the journal. The Department service keeps its version 1 overview. An integration pinned to the previous exact plugin version can update its optional dependency to `0.2.0-beta.2`.
 
-[CHIM 4 beta.1 release](https://github.com/Dwemer-Dynamics/CHIM/releases/tag/v4.0.0-beta.1)
+## In-game checks
+
+1. Enable **Awww! Journal** in CHIM's Server Plugins and open it from the game. Complete an Awww! scene with a CHIM-managed NPC. Refresh the journal and verify the actor and scene.
+2. Save after that scene. Perform a different touch with the same NPC before any new CHIM conversation. Refresh the journal to see both scenes, then reload the earlier save. The first scene should remain and the second should disappear. Direct a text or voice turn to the same NPC with Rechat off and check that private recall uses the surviving scene.
+3. Repeat with a registered spawned `FF` actor. Save after the qualifying scene and reload. If you can reproduce a replacement at the same runtime reference in a test profile, verify that the saved original instance is the one that can recall the scene.
+4. Check a Narrator turn and a direct turn to a different actor. Keep the original actor's touch details scoped to that actor. Switch the in-game journal selector while a read is pending and verify that the old response never fills the new selection.
+5. The combined ZIP also installs the independent Estrus plugin. Enable and configure it separately in CHIM.
+
+For the startup timing check, save during those first few seconds and reload it after a later touch. Compare the journal with the scenes present at the moment of that save.
+
+The bridge compilation and offline receipts, rewind and UI cases were verified in isolated fixtures. Skyrim save persistence and actual callback timing remain in-game checks.

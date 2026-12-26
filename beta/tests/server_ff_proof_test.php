@@ -44,4 +44,26 @@ $expiredChallenge = $expiring->begin($scope, $session, 'FF005678', 74);
 usleep(20000);
 proofCheck(is_string($expiredChallenge) && !$expiring->complete($expiredChallenge, $game, 'FF005678', 74, $marker, $scope, $session), 'rejects expired proof');
 
-echo "server FF proof: 11 checks passed\n";
+$cancelled = $proof->begin($scope, $session, 'FF001234', 73);
+proofCheck(is_string($cancelled), 'starts a separate cancellable challenge');
+$cancelledPath = $directory . '/chim-awww-bridge-proof-' . $cancelled . '.json';
+$writer = fopen($cancelledPath, 'r+b');
+proofCheck(is_resource($writer) && flock($writer, LOCK_EX | LOCK_NB), 'holds the challenge open as a competing worker');
+try {
+    $proof->cancel($cancelled);
+    clearstatcache(true, $cancelledPath);
+    proofCheck(!is_file($cancelledPath), 'cancellation removes the visible challenge even during contention');
+    proofCheck(!$proof->complete($cancelled, $game, 'FF001234', 73, $marker, $scope, $session), 'late callback cannot recreate a cancelled challenge');
+} finally {
+    flock($writer, LOCK_UN);
+    fclose($writer);
+    $proof->cancel($cancelled);
+}
+$pending = $proof->begin($scope, $session, 'FF001234', 73);
+proofCheck(is_string($pending), 'starts a normal pending challenge');
+for ($i = 0; $i < 5; $i++) {
+    proofCheck($proof->take($pending, $scope, $session, 'FF001234', 73) === null, 'pending proof is not consumed');
+}
+proofCheck($proof->complete($pending, $game, 'FF001234', 73, $marker, $scope, $session), 'publishes after pending polls');
+proofCheck($proof->take($pending, $scope, $session, 'FF001234', 73) === $marker, 'a correctly published proof remains one-use');
+echo "server FF proof: 23 checks passed\n";

@@ -28,56 +28,58 @@ final class DepartmentOverview
             || ($characterId !== null && (!is_int($characterId) || $characterId < 1))) {
             return $this->empty(is_int($characterId) && $characterId > 0 ? $characterId : null);
         }
-        $active = $this->context->core()->playthrough();
-        $game = GameBridge::session();
-        if ($active === null || $active['id'] !== $playthroughId
-            || ($game['playthrough_id'] ?? null) !== $playthroughId || ($game['session_id'] ?? null) !== $sessionId) {
-            return $this->empty($characterId);
-        }
-
-        $overview = $characterId === null
-            ? $this->aggregate($playthroughId)
-            : $this->build($characterId, $playthroughId);
-        $after = $this->context->core()->playthrough();
-        $afterGame = GameBridge::session();
-
-        return $after !== null && $after['id'] === $playthroughId
-            && ($afterGame['playthrough_id'] ?? null) === $playthroughId && ($afterGame['session_id'] ?? null) === $sessionId
-            ? $overview : $this->empty($characterId);
+        return $this->forLoad($characterId, $playthroughId, $sessionId, $characterId === null);
     }
 
-    /** @return array{version:int,title:string,summary:string,items:list<array{title:string,detail:string,characterId?:int,gamets?:int}>} */
     public function webOverview(?int $characterId): array
     {
         if ($characterId !== null && $characterId < 1) {
             return $this->empty(null);
         }
-        $active = $this->context->core()->playthrough();
-        if ($active === null) {
+        $game = GameBridge::session();
+        if ($game === null) {
             return $this->empty($characterId);
         }
-        $overview = $this->build($characterId, $active['id']);
 
-        return ($this->context->core()->playthrough()['id'] ?? null) === $active['id'] ? $overview : $this->empty($characterId);
+        return $this->forLoad($characterId, $game['playthrough_id'], $game['session_id'], withActorIndex: $characterId === null);
     }
 
-    /** Keeps the exact game route scope across the actor-filtered read. */
+    /** Keeps the exact game route scope across the read. The full view also returns a bounded actor index. */
     public function gameOverview(?int $characterId, string $playthroughId, string $sessionId): array
     {
-        if (($characterId !== null && $characterId < 1) || !$this->scopeIsCurrent($playthroughId, $sessionId)) {
-            return $this->empty($characterId !== null && $characterId > 0 ? $characterId : null);
-        }
-        $overview = $this->build($characterId, $playthroughId);
-
-        return $this->scopeIsCurrent($playthroughId, $sessionId) ? $overview : $this->empty($characterId);
+        return $this->forLoad($characterId, $playthroughId, $sessionId, withActorIndex: $characterId === null);
     }
 
-    private function aggregate(string $playthroughId): array
+    private function forLoad(
+        ?int $characterId,
+        string $playthroughId,
+        string $sessionId,
+        bool $summaryOnly = false,
+        bool $withActorIndex = false
+    ): array {
+        $scope = ['playthrough_id' => $playthroughId, 'session_id' => $sessionId];
+        if (($characterId !== null && $characterId < 1) || !$this->scopeIsCurrent($scope)) {
+            return $this->empty($characterId);
+        }
+        $membership = SaveMembership::read($this->context, $scope);
+        if ($membership === null) {
+            $overview = $this->empty($characterId);
+            $overview['summary'] = 'Waiting for Skyrim to report the loaded save.';
+
+            return $overview;
+        }
+
+        $events = SceneReceipts::visible($this->context, $playthroughId, $membership);
+        $overview = $summaryOnly ? $this->aggregate($events) : $this->build($events, $characterId, $withActorIndex);
+
+        return $this->scopeIsCurrent($scope) ? $overview : $this->empty($characterId);
+    }
+
+    private function aggregate(array $events): array
     {
         $count = 0;
-        foreach ($this->context->core()->events()->recent([AwwwBridgePlugin::EVENT_TYPE], 100) as $event) {
-            if (($event['playthroughId'] ?? null) === $playthroughId
-                && $this->subjectId($event['charactersPresent'] ?? null) !== null
+        foreach ($events as $event) {
+            if ($this->subjectId($event['charactersPresent'] ?? null) !== null
                 && $this->receipt($event['payload'] ?? null) !== null) {
                 $count++;
             }
@@ -87,30 +89,24 @@ final class DepartmentOverview
             'version' => 1,
             'title' => 'Awww! Journal',
             'summary' => $count === 1
-                ? '1 recent Awww! scene receipt is in this playthrough.'
-                : $count . ' recent Awww! scene receipts are in this playthrough.',
+                ? '1 verified recent Awww! scene is in this save.'
+                : $count . ' verified recent Awww! scenes are in this save.',
             'items' => [],
         ];
     }
 
-    private function scopeIsCurrent(string $playthroughId, string $sessionId): bool
+    private function scopeIsCurrent(array $scope): bool
     {
-        $active = $this->context->core()->playthrough();
-        $game = GameBridge::session();
-
-        return $active !== null && ($active['id'] ?? null) === $playthroughId
-            && ($game['playthrough_id'] ?? null) === $playthroughId
-            && ($game['session_id'] ?? null) === $sessionId;
+        return GameBridge::session() === $scope
+            && ($this->context->core()->playthrough()['id'] ?? null) === $scope['playthrough_id'];
     }
 
-    private function build(?int $characterId, string $playthroughId): array
+    private function build(array $events, ?int $characterId, bool $withActorIndex): array
     {
-        $events = $this->context->core()->events()->recent([AwwwBridgePlugin::EVENT_TYPE], 100, $characterId);
         $items = [];
+        $actors = [];
+        $references = [];
         foreach ($events as $event) {
-            if (($event['playthroughId'] ?? null) !== $playthroughId) {
-                continue;
-            }
             $id = $this->subjectId($event['charactersPresent'] ?? null);
             if ($id === null || ($characterId !== null && $id !== $characterId)) {
                 continue;
@@ -120,13 +116,26 @@ final class DepartmentOverview
                 continue;
             }
             $isFf = str_starts_with($receipt['formId'], 'FF');
-            $actorRef = ActorLink::identity($this->context, $id, $receipt['formId']);
+            $referenceKey = $id . ':' . $receipt['formId'];
+            if (!$isFf && !array_key_exists($referenceKey, $references)) {
+                $references[$referenceKey] = ActorLink::identity($this->context, $id, $receipt['formId']);
+            }
+            $actorRef = $references[$referenceKey] ?? null;
             $actorMatches = !$isFf && $actorRef !== null && $receipt['actorRef'] === $actorRef;
             if ($characterId !== null && !$actorMatches) {
                 continue;
             }
 
             $label = $this->label($receipt['label']);
+            if ($withActorIndex && $actorMatches && !isset($actors[$id])) {
+                $actors[$id] = ['characterId' => $id, 'label' => $label];
+            }
+            if (count($items) === 12) {
+                if ($withActorIndex) {
+                    continue;
+                }
+                break;
+            }
             $title = $isFf ? $receipt['formId'] . ' · ' . $label : $label;
             $item = ['title' => 'Awww! ' . $title, 'detail' => $receipt['summary']];
             if ($actorMatches) {
@@ -136,19 +145,21 @@ final class DepartmentOverview
                 $item['gamets'] = $event['gamets'];
             }
             $items[] = $item;
-            if (count($items) >= 12) {
-                break;
-            }
         }
 
-        return [
+        $overview = [
             'version' => 1,
             'title' => 'Awww! Journal',
             'summary' => $items === []
-                ? ($characterId === null ? 'No Awww! scenes are recorded in this playthrough.' : 'No verified stable-reference Awww! scenes are recorded for this actor.')
-                : ($characterId === null ? 'Recent Awww! scenes. FF references keep their captured runtime IDs.' : 'Recent Awww! scenes for this stable actor.'),
+                ? ($characterId === null ? 'No Awww! scenes are verified for this save.' : 'No verified stable-reference Awww! scenes are in this save for this actor.')
+                : ($characterId === null ? 'Recent Awww! scenes for this save. FF references keep their captured runtime IDs.' : 'Recent Awww! scenes for this stable actor.'),
             'items' => $items,
         ];
+        if ($withActorIndex) {
+            $overview['actors'] = array_values($actors);
+        }
+
+        return $overview;
     }
 
     /** @return array{formId:string,label:string,summary:string,actorRef:?string}|null */

@@ -20,7 +20,7 @@ final class NativeBetaHostTest extends PluginTestCase
         $folder = $this->pluginFolder();
         $manifest = (new ManifestReader())->read($folder);
         self::assertSame(self::ID, $manifest->id);
-        self::assertSame('0.2.0-beta.1', $manifest->version);
+        self::assertSame('0.2.0-beta.2', $manifest->version);
         self::assertContains(Hooks::GAME_EVENT_RECEIVED, $manifest->hooks);
         self::assertContains(Hooks::DIALOGUE_CONTEXT_SECTIONS, $manifest->hooks);
         self::assertSame([], $manifest->actions);
@@ -103,7 +103,7 @@ final class NativeBetaHostTest extends PluginTestCase
                 'name' => 'Department test caller',
                 'version' => '1.0.0',
                 'api' => '^1.0.0',
-                'suggests' => [self::ID => '0.2.0-beta.1'],
+                'suggests' => [self::ID => '0.2.0-beta.2'],
             ], JSON_THROW_ON_ERROR));
             $reader = new ManifestReader();
             $registry = PluginRegistry::build([$reader->read($folder), $reader->read($caller)], [], dirname($folder));

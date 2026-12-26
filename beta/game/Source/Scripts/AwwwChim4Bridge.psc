@@ -2,6 +2,11 @@ ScriptName AwwwChim4Bridge Extends Quest
 
 Bool markerWriteInProgress
 Int loadGeneration
+; Skyrim saves the last 112 scene keys on this quest, independently of CHIM's game clock.
+String savedSceneKeys = ""
+String timelineToken = ""
+Bool timelineReady
+Int timelineAttempts
 
 ; CHIM calls this global load hook once after this plugin is enabled for a load.
 Function OnChimGameLoaded() Global
@@ -19,6 +24,7 @@ Function OnChimGameLoaded() Global
     bridge.RegisterForModEvent("Awww_SceneEnded", "OnAwwwSceneEnded")
     bridge.RegisterForModEvent("CHIM_Plugin_awww_bridge_prove_actor", "OnProveActor")
     bridge.RegisterForModEvent("CHIM_RouteAnswered", "OnRouteAnswered")
+    bridge.TryStartupWitness()
 EndFunction
 
 Function ResetForLoad()
@@ -28,6 +34,74 @@ Function ResetForLoad()
         loadGeneration += 1
     EndIf
     markerWriteInProgress = False
+    UnregisterForUpdate()
+    timelineToken = ""
+    timelineReady = False
+    timelineAttempts = 0
+EndFunction
+
+Function TryStartupWitness()
+    If timelineReady || timelineAttempts >= 5
+        Return
+    EndIf
+    timelineAttempts += 1
+    Int generation = loadGeneration
+    QueueSaveWitness(generation)
+    If generation == loadGeneration && !timelineReady
+        RegisterForSingleUpdate(0.6)
+    EndIf
+EndFunction
+
+Event OnUpdate()
+    TryStartupWitness()
+EndEvent
+
+Bool Function QueueSaveWitness(Int originGeneration)
+    If originGeneration < 1 || originGeneration != loadGeneration
+        Return False
+    EndIf
+    If timelineReady
+        Return True
+    EndIf
+    If !CHIM_API.IsPluginEnabled("awww-bridge", "")
+        Return False
+    EndIf
+    String token = "timeline-" + NewEventKey()
+    ; An update can resume before CHIM's load hook. Read the quest string restored by Skyrim.
+    String body = "{\"keys\":\"" + savedSceneKeys + "\"}"
+    If originGeneration != loadGeneration
+        Return False
+    EndIf
+    String previousToken = timelineToken
+    timelineToken = token
+    If CHIM_API.CallRoute("awww-bridge", "POST", "timeline", "", body, token)
+        Return originGeneration == loadGeneration
+    EndIf
+    If originGeneration == loadGeneration && timelineToken == token
+        timelineToken = previousToken
+    EndIf
+    Return False
+EndFunction
+
+Bool Function RememberSceneKey(String eventKey, Int originGeneration)
+    Int attempts = 0
+    While attempts < 3 && originGeneration == loadGeneration
+        String previous = savedSceneKeys
+        String packed = previous + eventKey
+        Int byteCount = StringUtil.GetLength(packed)
+        If byteCount > 3584
+            packed = StringUtil.Substring(packed, byteCount - 3584, 3584)
+        EndIf
+        If originGeneration != loadGeneration
+            Return False
+        EndIf
+        If savedSceneKeys == previous
+            savedSceneKeys = packed
+            Return True
+        EndIf
+        attempts += 1
+    EndWhile
+    Return False
 EndFunction
 
 Bool Function CanRecordScenes() Global
@@ -103,6 +177,15 @@ Function SubmitTouch(Actor who, Int formId, String marker, Int originGeneration,
         Debug.Trace("[AwwwChim4Bridge] touch refused")
         Return
     EndIf
+    ; A failed startup witness can be retried ahead of this receipt on CHIM's ordered queue.
+    If !QueueSaveWitness(originGeneration) || !CanRetryTouch(who, formId, marker, originGeneration)
+        Debug.Trace("[AwwwChim4Bridge] touch refused")
+        Return
+    EndIf
+    If !RememberSceneKey(eventKey, originGeneration) || originGeneration != loadGeneration
+        Debug.Trace("[AwwwChim4Bridge] touch refused")
+        Return
+    EndIf
     If CHIM_API.CallRoute("awww-bridge", "POST", "touch", "", body, token)
         Return
     EndIf
@@ -124,7 +207,7 @@ Bool Function CanRetryTouch(Actor who, Int formId, String marker, Int originGene
         Return False
     EndIf
     If IsDynamicRef(formId)
-        If marker == "" || !IsLowerHex32(marker) || ReadActorMarker(who) != marker
+        If marker == "" || !IsHex32(marker) || ReadActorMarker(who) != marker
             Return False
         EndIf
     ElseIf marker != ""
@@ -134,11 +217,22 @@ Bool Function CanRetryTouch(Actor who, Int formId, String marker, Int originGene
 EndFunction
 
 Event OnRouteAnswered(String eventName, String strArg, Float numArg, Form sender)
+    Int originGeneration = loadGeneration
     If eventName != "CHIM_RouteAnswered" || CHIM_API.GetArgString(strArg, "plugin_id") != "awww-bridge"
         Return
     EndIf
     String token = CHIM_API.GetArgString(strArg, "token")
-    If StringUtil.GetLength(token) != 38 || StringUtil.Substring(token, 0, 6) != "touch-" || !IsLowerHex32(StringUtil.Substring(token, 6, 32))
+    If token != "" && token == timelineToken
+        If CHIM_API.GetArgInt(strArg, "http_status", -1) == 200 && CHIM_API.GetArgInt(strArg, "route_status", -1) == 200
+            String timelineBody = CHIM_API.GetArgString(strArg, "body")
+            If CHIM_API.GetArgString(timelineBody, "status") == "witnessed" && originGeneration == loadGeneration && token == timelineToken
+                timelineReady = True
+                UnregisterForUpdate()
+            EndIf
+        EndIf
+        Return
+    EndIf
+    If StringUtil.GetLength(token) != 38 || StringUtil.Substring(token, 0, 6) != "touch-" || !IsHex32(StringUtil.Substring(token, 6, 32))
         Return
     EndIf
 
@@ -170,7 +264,7 @@ Event OnProveActor(String eventName, String strArg, Float numArg, Form sender)
     EndIf
     Int formId = CHIM_API.GetArgInt(strArg, "form_id", 0)
     String challenge = CHIM_API.GetArgString(strArg, "challenge")
-    If !IsDynamicRef(formId) || !IsLowerHex32(challenge)
+    If !IsDynamicRef(formId) || !IsHex32(challenge)
         Return
     EndIf
 
@@ -179,7 +273,7 @@ Event OnProveActor(String eventName, String strArg, Float numArg, Form sender)
         Return
     EndIf
     String marker = ReadActorMarker(who)
-    If marker == "" || !IsLowerHex32(marker)
+    If marker == "" || !IsHex32(marker)
         Return
     EndIf
     Actor verified = Game.GetFormEx(formId) as Actor
@@ -224,13 +318,13 @@ Bool Function IsDynamicRef(Int formId) Global
     Return formId >= -16777216 && formId < 0
 EndFunction
 
-Bool Function IsLowerHex32(String value) Global
+Bool Function IsHex32(String value) Global
     If StringUtil.GetLength(value) != 32
         Return False
     EndIf
     Int index = 0
     While index < 32
-        If StringUtil.Find("0123456789abcdef", StringUtil.GetNthChar(value, index)) < 0
+        If StringUtil.Find("0123456789abcdefABCDEF", StringUtil.GetNthChar(value, index)) < 0
             Return False
         EndIf
         index += 1

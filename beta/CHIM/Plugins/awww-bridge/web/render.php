@@ -20,14 +20,15 @@ function awwwJournalRender(array $overview, ?int $selectedCharacterId, bool $sho
         return is_array($item) && ($selectedCharacterId === null || ($item['characterId'] ?? null) === $selectedCharacterId);
     }));
     $items = array_slice($items, 0, 12);
-    $ids = [];
-    foreach ($items as $item) {
-        $id = is_array($item) ? ($item['characterId'] ?? null) : null;
+    $actors = [];
+    $choices = is_array($overview['actors'] ?? null) ? $overview['actors'] : $items;
+    foreach ($choices as $choice) {
+        $id = is_array($choice) ? ($choice['characterId'] ?? null) : null;
         if (is_int($id) && $id > 0) {
-            $ids[$id] = $id;
+            $actors[$id] = is_string($choice['label'] ?? null) ? $choice['label'] : '';
         }
     }
-    sort($ids, SORT_NUMERIC);
+    ksort($actors, SORT_NUMERIC);
     $assetBase = rtrim($assetBase, '/\\');
     $stylesheet = $assetBase === '' ? 'journal.css' : $assetBase . '/journal.css';
 
@@ -46,8 +47,8 @@ function awwwJournalRender(array $overview, ?int $selectedCharacterId, bool $sho
                 <label for="awww-character-id">Filter by CHIM character ID</label>
                 <select id="awww-character-id" name="character_id">
                     <option value="">All recorded characters</option>
-                    <?php foreach ($ids as $id): ?>
-                        <option value="<?= (int) $id ?>">CHIM character #<?= (int) $id ?></option>
+                    <?php foreach ($actors as $id => $label): ?>
+                        <option value="<?= (int) $id ?>"><?= $label === '' ? '' : $escape($label) . ' · ' ?>CHIM character #<?= (int) $id ?></option>
                     <?php endforeach; ?>
                 </select>
                 <button type="submit">Show journal</button>

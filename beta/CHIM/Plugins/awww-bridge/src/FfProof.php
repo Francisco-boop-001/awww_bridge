@@ -10,6 +10,7 @@ use Throwable;
 final class FfProof
 {
     private const PREFIX = 'chim-awww-bridge-proof-';
+    private const PUBLISH_LOCK_BUDGET_NS = 8_000_000;
 
     public function __construct(
         private readonly ?string $directory = null,
@@ -109,6 +110,12 @@ final class FfProof
             return null;
         }
         $path = $this->path($challenge);
+        // Poll pending proofs without taking the callback's exclusive publication lock.
+        $preview = @file_get_contents($path, false, null, 0, 2048);
+        $snapshot = is_string($preview) ? json_decode($preview, true) : null;
+        if (!is_array($snapshot) || ($snapshot['state'] ?? null) !== 'proven') {
+            return null;
+        }
         $handle = @fopen($path, 'r+b');
         if (!is_resource($handle)) {
             return null;
@@ -120,7 +127,8 @@ final class FfProof
         $record = $this->read($handle);
         $marker = null;
         $consumed = false;
-        if (is_array($record)
+        clearstatcache(true, $path);
+        if (is_file($path) && is_array($record)
             && ($record['challenge'] ?? null) === $challenge
             && ($record['state'] ?? null) === 'proven'
             && (float) ($record['expiresAt'] ?? 0) > microtime(true)
@@ -147,30 +155,11 @@ final class FfProof
         return $marker;
     }
 
-    /** Removes only this challenge's exact, namespaced temporary file. */
+    /** Remove the challenge name even when a callback still holds its old file handle. */
     public function cancel(string $challenge): void
     {
-        if (!$this->validChallenge($challenge)) {
-            return;
-        }
-        $path = $this->path($challenge);
-        $handle = @fopen($path, 'r+b');
-        if (!is_resource($handle)) {
-            return;
-        }
-        $cancelled = false;
-        if (flock($handle, LOCK_EX | LOCK_NB)) {
-            $record = $this->read($handle);
-            if (is_array($record)) {
-                $record['state'] = 'cancelled';
-                $record['marker'] = null;
-                $cancelled = $this->write($handle, $record);
-            }
-            flock($handle, LOCK_UN);
-        }
-        fclose($handle);
-        if ($cancelled) {
-            @unlink($path);
+        if ($this->validChallenge($challenge)) {
+            @unlink($this->path($challenge));
         }
     }
 
@@ -181,7 +170,16 @@ final class FfProof
         if (!is_resource($handle)) {
             return false;
         }
-        if (!flock($handle, LOCK_EX | LOCK_NB)) {
+        $deadline = hrtime(true) + self::PUBLISH_LOCK_BUDGET_NS;
+        while (!flock($handle, LOCK_EX | LOCK_NB)) {
+            usleep(500);
+            if (hrtime(true) >= $deadline) {
+                fclose($handle);
+                return false;
+            }
+        }
+        clearstatcache(true, $path);
+        if (!is_file($path)) {
             fclose($handle);
             return false;
         }
@@ -194,13 +192,16 @@ final class FfProof
             $record['marker'] = null;
             $this->write($handle, $record);
         }
+        // A consumer may remove the file as soon as this lock is released.
+        clearstatcache(true, $path);
+        $published = $accepted && !$expired && is_file($path);
         flock($handle, LOCK_UN);
         fclose($handle);
         if ($expired) {
             @unlink($path);
         }
 
-        return $accepted;
+        return $published;
     }
 
     /** @return array<string, mixed>|null */

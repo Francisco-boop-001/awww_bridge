@@ -137,6 +137,61 @@ async function main() {
     assert.match(harness.elements['journal-status'].textContent, /No recorded scenes/);
     assert.equal(harness.elements['journal-items'].children.length, 1);
 
+    // Request 41 first. Switch to 99 before 41 appears, then resolve the old answer.
+    let finishOld;
+    let finishCurrent;
+    harness = makeHarness((call) => {
+        if (call === 1) return {httpStatus: 200, routeStatus: 200, body: all};
+        if (call === 2) return new Promise((resolve) => { finishOld = resolve; });
+        return new Promise((resolve) => { finishCurrent = resolve; });
+    });
+    await tick();
+    const filter = harness.elements['journal-filter'];
+    const button = harness.elements['journal-load'];
+    filter.value = '41';
+    button.fire('click');
+    filter.value = '99';
+    filter.fire('change');
+    assert.equal(button.disabled, false);
+    button.fire('click');
+    finishOld({httpStatus: 200, routeStatus: 200, body: all});
+    await tick();
+    assert.equal(filter.value, '99');
+    assert.equal(harness.elements['journal-items'].children.length, 0, 'stale success cannot show 41 while 99 is selected');
+    assert.equal(button.disabled, true, 'stale success cannot clear the newest request state');
+    finishCurrent({httpStatus: 200, routeStatus: 200, body: all});
+    await tick();
+    assert.equal(harness.elements['journal-items'].children.length, 1);
+    assert.equal(harness.elements['journal-items'].children[0].children[3].textContent, 'CHIM character #99');
+
+    const newer = {
+        ...all,
+        items: all.items.slice(0, 1),
+        actors: [{characterId: 41, label: 'One'}, {characterId: 99, label: 'Other'}, {characterId: 100, label: 'Outside the visible cards'}],
+    };
+    harness = makeHarness((call) => ({httpStatus: 200, routeStatus: 200, body: call === 1 ? all : newer}));
+    await tick();
+    harness.elements['journal-load'].fire('click');
+    await tick();
+    assert.deepEqual(harness.elements['journal-filter'].children.map((option) => option.value), ['', '41', '99', '100']);
+    assert.equal(harness.elements['journal-filter'].children.at(-1).textContent, 'Outside the visible cards · CHIM character #100');
+
+    const fullIndex = Array.from({length: 112}, (_, i) => ({characterId: i + 1, label: 'Stable actor'}));
+    harness = makeHarness(() => ({httpStatus: 200, routeStatus: 200, body: {...all, actors: fullIndex}}));
+    await tick();
+    assert.equal(harness.elements['journal-filter'].children.length, 113);
+    assert.equal(harness.elements['journal-filter'].children.at(-1).value, '112');
+
+    for (const [httpStatus, message] of [[404, /journal is unavailable/], [409, /no save is active/], [0, /No response from CHIM/]]) {
+        harness = makeHarness(() => ({httpStatus, routeStatus: 0, body: {error: 'private text'}}));
+        await tick();
+        assert.match(harness.elements['journal-status'].textContent, message);
+        assert.doesNotMatch(harness.elements['journal-status'].textContent, /private text/);
+    }
+    harness = makeHarness(() => ({httpStatus: 200, routeStatus: 409, body: {reason: 'save_witness_pending'}}));
+    await tick();
+    assert.match(harness.elements['journal-status'].textContent, /Waiting for Skyrim/);
+
     process.stdout.write('ui_journal_test: ok\n');
 }
 

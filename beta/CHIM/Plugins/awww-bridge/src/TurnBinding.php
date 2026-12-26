@@ -24,6 +24,7 @@ final class TurnBinding
         $dialogue = $input['dialogue'] ?? null;
         if ($payload->skipReason !== null || ($input['type'] ?? null) !== 'dialogue.request'
             || !is_array($routing) || !is_array($dialogue) || ($routing['target_mode'] ?? null) !== 'direct'
+            || ($routing['reason'] ?? null) === 'plugin'
             || !in_array($dialogue['input_mode'] ?? null, ['standard', 'voice'], true)
             || isset($input['rechat_mode']) || isset($input['rechat_root'])
             || isset($input['rechat_ordinal']) || isset($input['rechat_child_mode'])) {

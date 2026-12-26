@@ -1,5 +1,11 @@
 # Awww! to CHIM
 
+## Awww! Journal for CHIM 4.0.0-beta.1
+
+**This branch targets CHIM 4.0.0-beta.1 on both the client and server.** Install one MO2 ZIP from [Awww! Journal 0.2.0-beta.2](https://github.com/Francisco-boop-001/awww_bridge/releases/tag/0.2.0-beta.2). The beta installer and save/reload checklist are in [Installation and testing](beta/docs/install.md).
+
+For CHIM 3.x or HerikaServer, use the [legacy release](https://github.com/Francisco-boop-001/awww_bridge/releases/tag/0.1.0-dev.27). The dev release notes below apply to that line.
+
 ## Cry repeat-history fixes in 0.1.0-dev.27
 
 **Coming from dev.22–dev.26, update only the Awww! server plugin.** Keep your current Skyrim bridge. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.

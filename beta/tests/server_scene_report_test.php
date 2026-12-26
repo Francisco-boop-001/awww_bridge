@@ -41,4 +41,19 @@ $singular = AwwwBridge\SceneReport::parse(str_replace(['gentle=10', 'rough=0', '
 $singularSummary = AwwwBridge\SceneReport::summary($singular, 8);
 check(is_string($singularSummary) && str_contains($singularSummary, '1 gentle head pat') && str_contains($singularSummary, '1 nose boop') && str_contains($singularSummary, '1 kiss'), 'uses correct singular wording');
 
-echo "server scene report: 13 checks passed\n";
+$withdrawal = AwwwBridge\SceneReport::parse(str_replace(['left', 'gentle=10'], ['enough', 'gentle=0'], $report));
+$withdrawalLine = AwwwBridge\SceneReport::summary($withdrawal, 4);
+check(is_string($withdrawalLine) && str_contains($withdrawalLine, 'pulled away'), 'preserves withdrawal without invented affection');
+check(AwwwBridge\SceneReport::reminder([$withdrawalLine]) === $withdrawalLine, 'recall retains the ending as the complete factual observation');
+$fight = AwwwBridge\SceneReport::parse(str_replace(
+    ['left', 'bashful', 'gentle=10', 'rough=0', 'pinches=0', 'flicks=0'],
+    ['fight', 'furious', 'gentle=2', 'rough=2', 'pinches=2', 'flicks=2'],
+    $report
+));
+$fightLine = AwwwBridge\SceneReport::summary($fight, 60);
+check(is_string($fightLine) && str_contains($fightLine, 'ready to fight'), 'keeps the actual ending of a longer scene');
+check(AwwwBridge\SceneReport::reminder([$fightLine, $fightLine, $fightLine]) === $fightLine,
+    'a fuller history cannot make the newest valid observation disappear');
+check(AwwwBridge\SceneReport::reminder([str_repeat('a', 201), $fightLine]) === $fightLine,
+    'a malformed oversized observation cannot hide an older valid one');
+echo "server scene report: 18 checks passed\n";

@@ -21,7 +21,6 @@ final class AwwwBridgePlugin implements PluginInterface
 {
     public const EVENT_NAME = 'scene_receipt';
     public const EVENT_TYPE = 'plugin.awww-bridge.scene_receipt';
-    private const MAX_SAVED_KEYS = 256;
     private const PROMPT_BUDGET_NS = 200_000_000;
 
     public function register(PluginRegistrar $registrar): void
@@ -39,10 +38,36 @@ final class AwwwBridgePlugin implements PluginInterface
             after: 'character',
             turnKinds: [TurnKind::PLAYER],
         );
+        $registrar->route('POST', 'timeline', fn (PluginRoute $route): ApiResponse => $this->timeline($context, $route));
         $registrar->route('POST', 'touch', fn (PluginRoute $route): ApiResponse => $this->touch($context, $route));
         $registrar->route('POST', 'proof', fn (PluginRoute $route): ApiResponse => $this->proof($context, $route));
         $registrar->route('GET', 'journal', fn (PluginRoute $route): ApiResponse => $this->journal($context, $route));
         $registrar->service('department', new DepartmentOverview($context));
+    }
+
+    private function timeline(PluginContext $context, PluginRoute $route): ApiResponse
+    {
+        if (!$route->fromGame()) {
+            return new ApiResponse(403, ['status' => 'refused', 'reason' => 'game_route_required']);
+        }
+        $scope = $this->currentGameScope($context, $route->game);
+        if ($scope === null) {
+            return new ApiResponse(409, ['status' => 'refused', 'reason' => 'changed_load']);
+        }
+        $data = $route->json();
+        $keys = $data !== null && $this->hasExactKeys($data, ['keys']) ? SaveMembership::decode($data['keys']) : null;
+        if ($keys === null) {
+            return new ApiResponse(400, ['status' => 'refused', 'reason' => 'invalid_save_witness']);
+        }
+
+        return $this->writeInLoad($scope, function () use ($context, $scope, $keys): ApiResponse {
+            // Only the first witness opens this load. A delayed copy cannot erase newly recorded scenes.
+            if (SaveMembership::read($context, $scope) === null) {
+                SaveMembership::write($context, $scope, $keys);
+            }
+
+            return new ApiResponse(200, ['status' => 'witnessed']);
+        });
     }
 
     private function touch(PluginContext $context, PluginRoute $route): ApiResponse
@@ -63,10 +88,11 @@ final class AwwwBridgePlugin implements PluginInterface
             || !is_int($data['form_id']) || $data['form_id'] < -2147483648 || $data['form_id'] > 2147483647
             || !is_int($data['seconds']) || $data['seconds'] < 0 || $data['seconds'] > 3600
             || !is_string($data['report']) || !is_string($data['event_key'])
-            || preg_match('/\A[0-9a-f]{32}\z/', $data['event_key']) !== 1
+            || preg_match('/\A[0-9a-fA-F]{32}\z/', $data['event_key']) !== 1
             || !is_string($data['marker'])) {
             return new ApiResponse(400, ['status' => 'refused', 'reason' => 'invalid_body']);
         }
+        $data['marker'] = strtolower($data['marker']);
         $rid = $this->runtimeId($data['form_id']);
         if ($rid === null) {
             return new ApiResponse(400, ['status' => 'refused', 'reason' => 'invalid_reference']);
@@ -100,6 +126,76 @@ final class AwwwBridgePlugin implements PluginInterface
             return new ApiResponse(400, ['status' => 'refused', 'reason' => 'invalid_counts']);
         }
 
+        $eventKey = strtolower($data['event_key']);
+        $payload = [
+            'text' => 'An Awww! scene was recorded.',
+            'event_key' => $eventKey,
+            'form_id' => $rid,
+            'label' => $label,
+            'end' => $scene['end'],
+            'seconds' => $data['seconds'],
+            'counts' => $counts,
+        ];
+        if ($isFf) {
+            $payload['marker'] = $data['marker'];
+        } else {
+            $payload['actor_ref'] = $actorRef;
+        }
+        if ($scene['mood'] !== '') {
+            $payload['mood'] = $scene['mood'];
+        }
+
+        return $this->writeInLoad($scope, function () use ($context, $scope, $characterId, $actorRef, $rid, $eventKey, $payload): ApiResponse {
+            $membership = SaveMembership::read($context, $scope);
+            if ($membership === null) {
+                return new ApiResponse(409, ['status' => 'refused', 'reason' => 'save_witness_pending']);
+            }
+            if (ActorLink::identity($context, $characterId, $rid) !== $actorRef) {
+                return new ApiResponse(409, ['status' => 'refused', 'reason' => 'ambiguous_actor']);
+            }
+            $store = $context->globalStore();
+            $playthroughId = $scope['playthrough_id'];
+            $indexKey = SceneReceipts::indexPrefix($playthroughId) . $eventKey;
+            $indexedId = $store->get($indexKey);
+            $legacy = $indexedId === null ? $context->saveStore()->get('recent_event_keys', []) : [];
+            if (is_array($legacy) && isset($legacy[$eventKey])) {
+                return new ApiResponse(409, ['status' => 'refused', 'reason' => 'receipt_outside_save']);
+            }
+            if (isset($membership[$eventKey])) {
+                if (!is_int($indexedId) || $indexedId < 1 || !SceneReceipts::lockNative($playthroughId, $indexedId)) {
+                    return new ApiResponse(409, ['status' => 'refused', 'reason' => 'receipt_unavailable']);
+                }
+                $previous = SceneReceipts::visible($context, $playthroughId, [$eventKey => true])[$indexedId] ?? null;
+                if ($previous === null) {
+                    return new ApiResponse(409, ['status' => 'refused', 'reason' => 'receipt_unavailable']);
+                }
+                if ($this->subjectId($previous['charactersPresent']) !== $characterId
+                    || !$this->sameScene($previous['payload'], $payload)) {
+                    return new ApiResponse(409, ['status' => 'refused', 'reason' => 'event_key_conflict']);
+                }
+
+                return new ApiResponse(200, ['status' => 'duplicate', 'event_id' => $indexedId]);
+            }
+            if ($indexedId !== null || SceneReceipts::hasNativeKey($playthroughId, $eventKey)) {
+                return new ApiResponse(409, ['status' => 'refused', 'reason' => 'receipt_outside_save']);
+            }
+
+            $eventId = $context->core()->recordEvent(self::EVENT_NAME, [$characterId], ['subject'], $payload);
+            if ($eventId < 1) {
+                throw new \RuntimeException('CHIM returned no receipt ID');
+            }
+            $membership[$eventKey] = true;
+            SaveMembership::write($context, $scope, $membership);
+            // Reserve this key even if CHIM later rewinds or deletes the receipt.
+            $store->set($indexKey, $eventId);
+
+            return new ApiResponse(200, ['status' => 'recorded', 'event_id' => $eventId]);
+        });
+    }
+
+    /** @param array{playthrough_id:string,session_id:string} $scope */
+    private function writeInLoad(array $scope, \Closure $write): ApiResponse
+    {
         $captured = Playthrough::captureTimelineSession();
         if (($captured['playthrough_id'] ?? null) !== $scope['playthrough_id']
             || ($captured['session_id'] ?? null) !== $scope['session_id']) {
@@ -110,112 +206,30 @@ final class AwwwBridgePlugin implements PluginInterface
             return new ApiResponse(409, ['status' => 'refused', 'reason' => 'receipt_busy']);
         }
         try {
-            $payload = [
-                'text' => 'An Awww! scene was recorded.',
-                'event_key' => $data['event_key'],
-                'form_id' => $rid,
-                'label' => $label,
-                'end' => $scene['end'],
-                'seconds' => $data['seconds'],
-                'counts' => $counts,
-            ];
-            if ($isFf) {
-                $payload['marker'] = $data['marker'];
-            } else {
-                $payload['actor_ref'] = $actorRef;
-            }
-            if ($scene['mood'] !== '') {
-                $payload['mood'] = $scene['mood'];
-            }
-            $outcome = Playthrough::withCurrentWorkerCapture($captured, function () use (
-                $context,
-                $scope,
-                $characterId,
-                $actorRef,
-                $rid,
-                $isFf,
-                $data,
-                $payload
-            ): array {
-                $game = GameBridge::session();
-                if (($game['playthrough_id'] ?? null) !== $scope['playthrough_id']
-                    || ($game['session_id'] ?? null) !== $scope['session_id']
-                    || ActorLink::identity($context, $characterId, $rid) !== $actorRef) {
-                    return ['status' => 'refused', 'reason' => 'changed_load'];
-                }
-                $storedKeys = $context->saveStore()->get('recent_event_keys', []);
-                $keys = $this->cleanKeyMap(is_array($storedKeys) ? $storedKeys : []);
-                $expectedMarker = $isFf ? $data['marker'] : '';
-                $known = $keys[$data['event_key']] ?? null;
-                if (is_array($known)) {
-                    if (($known['characterId'] ?? null) !== $characterId || ($known['formId'] ?? null) !== $rid
-                        || ($known['marker'] ?? '') !== $expectedMarker || ($known['actorRef'] ?? null) !== $actorRef
-                        || !is_int($known['eventId'] ?? null) || $known['eventId'] < 1) {
-                        return ['status' => 'refused', 'reason' => 'event_key_conflict'];
-                    }
-
-                    return ['status' => 'duplicate', 'event_id' => $known['eventId']];
-                }
-                foreach ($context->core()->events()->recent([self::EVENT_TYPE], 100) as $event) {
-                    $eventPayload = is_array($event['payload'] ?? null) ? $event['payload'] : [];
-                    if (($eventPayload['event_key'] ?? null) !== $data['event_key']) {
-                        continue;
-                    }
-                    $eventActorRef = $eventPayload['actor_ref'] ?? (str_starts_with($rid, 'FF') ? ($eventPayload['form_id'] ?? null) : null);
-                    if ($this->subjectId($event['charactersPresent'] ?? null) !== $characterId
-                        || ($eventPayload['form_id'] ?? null) !== $rid || $eventActorRef !== $actorRef
-                        || ($eventPayload['marker'] ?? '') !== $expectedMarker
-                        || !is_int($event['eventId'] ?? null) || $event['eventId'] < 1) {
-                        return ['status' => 'refused', 'reason' => 'event_key_conflict'];
-                    }
-
-                    return ['status' => 'duplicate', 'event_id' => $event['eventId']];
-                }
-                if (($game = GameBridge::session()) === null || ($game['playthrough_id'] ?? null) !== $scope['playthrough_id']
-                    || ($game['session_id'] ?? null) !== $scope['session_id']
-                    || ActorLink::identity($context, $characterId, $rid) !== $actorRef) {
-                    return ['status' => 'refused', 'reason' => 'changed_load'];
-                }
-
-                $eventId = $context->core()->recordEvent(self::EVENT_NAME, [$characterId], ['subject'], $payload);
-                if ($eventId < 1) {
-                    return ['status' => 'refused', 'reason' => 'receipt_write_failed'];
-                }
-                $keys[$data['event_key']] = [
-                    'eventId' => $eventId,
-                    'characterId' => $characterId,
-                    'formId' => $rid,
-                    'marker' => $expectedMarker,
-                    'actorRef' => $actorRef,
-                ];
-                while (count($keys) > self::MAX_SAVED_KEYS) {
-                    array_shift($keys);
-                }
-                $context->saveStore()->set('recent_event_keys', $keys);
-
-                return ['status' => 'recorded', 'event_id' => $eventId];
-            });
-            if (($outcome['outcome'] ?? null) !== Playthrough::ACCEPTED || !is_array($outcome['result'] ?? null)) {
-                return new ApiResponse(409, ['status' => 'refused', 'reason' => 'changed_load']);
-            }
-            $result = $outcome['result'];
-            if (in_array($result['status'] ?? null, ['recorded', 'duplicate'], true) && is_int($result['event_id'] ?? null) && $result['event_id'] > 0) {
-                return new ApiResponse(200, ['status' => $result['status'], 'event_id' => $result['event_id']]);
-            }
-            if (($result['reason'] ?? null) === 'event_key_conflict') {
-                return new ApiResponse(409, ['status' => 'refused', 'reason' => 'event_key_conflict']);
-            }
-            if (($result['reason'] ?? null) === 'changed_load') {
-                return new ApiResponse(409, ['status' => 'refused', 'reason' => 'changed_load']);
+            $outcome = Playthrough::withCurrentWorkerCapture($captured, $write);
+            $result = $outcome['result'] ?? null;
+            if (($outcome['outcome'] ?? null) === Playthrough::ACCEPTED && $result instanceof ApiResponse) {
+                return $result;
             }
 
-            return new ApiResponse(500, ['status' => 'refused', 'reason' => 'receipt_write_failed']);
+            return new ApiResponse(409, ['status' => 'refused', 'reason' => 'changed_load']);
         } catch (Throwable) {
             return new ApiResponse(500, ['status' => 'refused', 'reason' => 'receipt_write_failed']);
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    private function sameScene(array $existing, array $expected): bool
+    {
+        foreach (['form_id', 'actor_ref', 'marker', 'end', 'seconds', 'counts', 'mood'] as $field) {
+            if (($existing[$field] ?? null) !== ($expected[$field] ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function proof(PluginContext $context, PluginRoute $route): ApiResponse
@@ -232,6 +246,8 @@ final class AwwwBridgePlugin implements PluginInterface
             || !is_int($data['form_id']) || !is_string($data['challenge']) || !is_string($data['marker'])) {
             return new ApiResponse(400, ['status' => 'refused', 'reason' => 'invalid_body']);
         }
+        $data['challenge'] = strtolower($data['challenge']);
+        $data['marker'] = strtolower($data['marker']);
         if (preg_match('/\A[0-9a-f]{32}\z/', $data['challenge']) !== 1
             || preg_match('/\A[0-9a-f]{32}\z/', $data['marker']) !== 1 || $data['marker'] === str_repeat('0', 32)) {
             return new ApiResponse(400, ['status' => 'refused', 'reason' => 'invalid_proof']);
@@ -271,6 +287,10 @@ final class AwwwBridgePlugin implements PluginInterface
             return new ApiResponse(409, ['status' => 'refused', 'reason' => 'changed_load']);
         }
 
+        if (SaveMembership::read($context, $scope) === null) {
+            return new ApiResponse(409, ['status' => 'refused', 'reason' => 'save_witness_pending']);
+        }
+
         return new ApiResponse(200, (new DepartmentOverview($context))->gameOverview(
             $characterId,
             $scope['playthrough_id'],
@@ -291,19 +311,22 @@ final class AwwwBridgePlugin implements PluginInterface
         $rid = $binding->current($payload, $activeGame);
         $characterId = $payload->npcCharacterId;
         $actorRef = $active !== null && is_string($rid) ? ActorLink::identity($context, $characterId, $rid) : null;
-        if ($active === null || $active['id'] !== $payload->playthroughId || $rid === null
+        if ($active === null || $activeGame === null || $active['id'] !== $payload->playthroughId || $rid === null
             || $actorRef === null) {
             return [];
         }
         $isFf = str_starts_with($rid, 'FF');
-        $events = $context->core()->events()->recent([self::EVENT_TYPE], 100, $characterId);
+        $membership = SaveMembership::read($context, $activeGame);
+        if ($membership === null) {
+            return [];
+        }
+        $events = SceneReceipts::visible($context, $active['id'], $membership);
         $summaries = $this->summaries($events, $active['id'], $characterId, $rid, $isFf, null, $actorRef);
         if ($summaries === []) {
             return [];
         }
         if (!$isFf) {
-            if (!$this->scopeStillCurrent($context, $activeGame) || !$this->eventsStillCurrent($context, $events, $active['id'])
-                || ActorLink::identity($context, $characterId, $rid) !== $actorRef) {
+            if (ActorLink::identity($context, $characterId, $rid) !== $actorRef || !$this->scopeStillCurrent($context, $activeGame)) {
                 return [];
             }
             $line = SceneReport::reminder($summaries);
@@ -330,12 +353,18 @@ final class AwwwBridgePlugin implements PluginInterface
                 }
                 usleep(1000);
             }
-            if ($marker === null || !$this->scopeStillCurrent($context, $activeGame)
-                || ActorLink::identity($context, $characterId, $rid) !== $actorRef
-                || !$this->eventsStillCurrent($context, $events, $active['id'])) {
+            if ($marker === null || hrtime(true) >= $deadline || !$this->scopeStillCurrent($context, $activeGame)) {
                 return [];
             }
-            $verified = $this->summaries($events, $active['id'], $characterId, $rid, true, $marker, $actorRef);
+            $currentMembership = SaveMembership::read($context, $activeGame);
+            $currentEvents = $currentMembership === null ? [] : SceneReceipts::visible($context, $active['id'], $currentMembership);
+            $verified = $this->summaries(
+                array_intersect_key($currentEvents, $events), $active['id'], $characterId, $rid, true, $marker, $actorRef
+            );
+            if (ActorLink::identity($context, $characterId, $rid) !== $actorRef
+                || !$this->scopeStillCurrent($context, $activeGame) || hrtime(true) >= $deadline) {
+                return [];
+            }
             $line = SceneReport::reminder($verified);
 
             return $line === null ? [] : [$line];
@@ -417,17 +446,6 @@ final class AwwwBridgePlugin implements PluginInterface
             && ($game['session_id'] ?? null) === $scope['session_id'];
     }
 
-    private function eventsStillCurrent(PluginContext $context, array $events, string $playthroughId): bool
-    {
-        foreach ($events as $event) {
-            if (($event['playthroughId'] ?? null) !== $playthroughId) {
-                return false;
-            }
-        }
-
-        return ($context->core()->playthrough()['id'] ?? null) === $playthroughId;
-    }
-
     private function subjectId(mixed $participants): ?int
     {
         if (!is_array($participants)) {
@@ -438,13 +456,10 @@ final class AwwwBridgePlugin implements PluginInterface
             if (!is_array($participant) || ($participant['role'] ?? null) !== 'subject') {
                 continue;
             }
-            $id = $participant['character_id'] ?? $participant['characterId'] ?? null;
-            if (is_int($id) && $id > 0) {
-                $subjects[] = $id;
-            }
+            $subjects[] = $participant['character_id'] ?? $participant['characterId'] ?? null;
         }
 
-        return count($subjects) === 1 ? $subjects[0] : null;
+        return count($subjects) === 1 && is_int($subjects[0]) && $subjects[0] > 0 ? $subjects[0] : null;
     }
 
     private function runtimeId(int $formId): ?string
@@ -485,39 +500,6 @@ final class AwwwBridgePlugin implements PluginInterface
         sort($keys);
 
         return $actual === $keys;
-    }
-
-    /** @param array<mixed> $keys @return array<string, array{eventId:int,characterId:int,formId:string,marker:string,actorRef:string}> */
-    private function cleanKeyMap(array $keys): array
-    {
-        $clean = [];
-        foreach ($keys as $key => $entry) {
-            if (!is_string($key) || preg_match('/\A[0-9a-f]{32}\z/', $key) !== 1
-                || !is_array($entry) || !is_int($entry['eventId'] ?? null) || $entry['eventId'] < 1
-                || !is_int($entry['characterId'] ?? null) || $entry['characterId'] < 1
-                || !is_string($entry['formId'] ?? null) || preg_match('/\A[0-9A-F]{8}\z/', $entry['formId']) !== 1
-                || !is_string($entry['actorRef'] ?? null) || $entry['actorRef'] === '' || strlen($entry['actorRef']) > 240
-                || preg_match('/[\x00-\x1F\x7F]/', $entry['actorRef']) === 1) {
-                continue;
-            }
-            $marker = $entry['marker'] ?? '';
-            $isFf = str_starts_with($entry['formId'], 'FF');
-            if (!is_string($marker) || ($isFf
-                    ? preg_match('/\A[0-9a-f]{32}\z/', $marker) !== 1 || $marker === str_repeat('0', 32)
-                    : $marker !== '') || ($isFf && $entry['actorRef'] !== $entry['formId'])) {
-                continue;
-            }
-            $clean[$key] = [
-                'eventId' => $entry['eventId'],
-                'characterId' => $entry['characterId'],
-                'formId' => $entry['formId'],
-                'marker' => $marker,
-                'actorRef' => $entry['actorRef'],
-            ];
-        }
-        uasort($clean, static fn (array $left, array $right): int => $left['eventId'] <=> $right['eventId']);
-
-        return array_slice($clean, -self::MAX_SAVED_KEYS, null, true);
     }
 
     private function receiptLock()

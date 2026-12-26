@@ -1,7 +1,7 @@
 {
   "id": "awww-bridge",
   "name": "Awww! Journal",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "api": "^1.0",
   "entry": "AwwwBridge\\AwwwBridgePlugin",
   "autoload": {

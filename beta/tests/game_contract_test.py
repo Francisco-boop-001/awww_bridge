@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import re
 import unittest
@@ -81,7 +82,32 @@ class AwwwChim4GameContractTests(unittest.TestCase):
             "ReadActorMarker(who) != marker",
         ):
             self.assertIn(requirement, checks)
-        self.assertNotIn("RegisterForSingleUpdate", self.source)
+        self.assertNotIn("RegisterForSingleUpdate", body)
+
+    def test_saved_scene_witness_is_restored_and_its_route_fits_chim(self):
+        queue = source_function(self.source, "QueueSaveWitness")
+        self.assertIn(' + savedSceneKeys + ', queue)
+        self.assertLess(queue.index('String body'), queue.index('CHIM_API.CallRoute'))
+        self.assertIn("If originGeneration != loadGeneration", queue)
+        answered = source_function(self.source, "OnRouteAnswered")
+        self.assertIn('originGeneration == loadGeneration && token == timelineToken', answered)
+        self.assertIn('CHIM_API.CallRoute("awww-bridge", "POST", "timeline", "", body, token)', self.source)
+        self.assertIn("byteCount - 3584, 3584", self.source)
+        self.assertIn("If timelineReady || timelineAttempts >= 5", self.source)
+        witness = json.dumps({"keys": "a" * 3584}, separators=(",", ":"))
+        envelope = {
+            "type": "plugins.route",
+            "playthrough_id": "0" * 36,
+            "session_id": "0" * 36,
+            "plugin_id": "awww-bridge",
+            "method": "POST",
+            "path": "timeline",
+            "query": {},
+            "body": witness,
+            "token": "timeline-" + "a" * 32,
+        }
+        self.assertLessEqual(len(json.dumps(envelope, separators=(",", ":")).encode("ascii")), 4096)
+        self.assertIn('0123456789abcdefABCDEF', source_function(self.source, 'IsHex32'))
 
     def test_touch_receipt_is_correlated_and_logs_only_fixed_status(self):
         body = source_function(self.source, "OnRouteAnswered")

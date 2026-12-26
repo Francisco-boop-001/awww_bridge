@@ -1,18 +1,20 @@
-# Awww! CHIM 4 beta.1
+# Awww! audit fixes
 
-- [x] Pin CHIM 4 beta.1 and the legacy dev.27 source. Trace event, identity, save, UI and service hooks.
-- [x] Confirm independent Awww!, Estrus and Department ownership and scope the optional service.
-- [x] Implement the native Awww! listener, receipt and proof routes, game and server journals, and private actor recall.
-- [x] Reproduce and fix unbound journal reads, conflicting retry keys, stale load scope, and canonical reference reuse.
-- [x] Verify the result on the pinned host with a fresh isolated PostgreSQL cluster.
-- [x] Build, reproduce and verify the standalone and combined installers.
-- [x] Complete the adversarial reviews and prepare the Department handoff.
+- [x] Pin Awww! 0.2.0-beta.1 and CHIM 4.0.0-beta.1 in an independent local checkout.
+- [x] Add red tests for saved membership, delete acknowledgement, content conflicts, FF proof contention and journal rendering.
+- [x] Make Skyrim's co-saved scene witness govern receipts and private recall across loads and equal ticks.
+- [x] Fix receipt replay validation, FF proof publication and cleanup, recap wording, and journal selection and errors.
+- [x] Compile the bridge and prove the exact standalone and combined ZIPs with offline native fixtures.
+- [x] Resolve Astra 6.3/max's independent review and verify the final package bytes and hashes.
+
+## Scope
+
+Target CHIM 4.0.0-beta.1. Keep Awww! history and memory only. Preserve the frozen Estrus archive byte for byte in the combined build. Use independently initialized synthetic databases and approved compiler inputs.
 
 ## Review
 
-- Awww! stores neutral native context events with normalized private facts. The native retry index and receipt commit in the same timeline scope. A stable receipt keeps its full runtime FormID and original canonical plugin/local form. FF recall uses a fresh current-load proof of the original actor marker.
-- The native service gives Department a bounded recent count when no actor is selected and verified stable receipts for a selected actor.
-- The exact extracted installer passed the pinned plugin-host suite with 6 tests and 54 assertions and the real PostgreSQL fixture with 117 assertions. The latter checked actor attribution, duplicate and conflicting keys, neutral text, one-use actor proof, Narrator isolation, and save rewind. The game/package suite passed 17 tests. Scene report, FF proof, PHP lint and both journal UI fixtures passed.
-- Two builds produced identical ZIPs. The combined archive contains 18 Awww files and the exact 16 approved Estrus files. The original dev.27 source still resolves to 60bf604e88cc345a5ec109c4055c1af83b9fb707, and its 530 baseline checks passed.
-- Astra 6.2/high cleared the compiled game half and the final server integration. The adversarial review of the final receipt, identity, journal and proof paths found no remaining material objections.
-- Skyrim acceptance remains open for FF marker persistence, reference reuse, and live callback timing. Use the [in-game checklist](../docs/install.md).
+- The exact extracted combined ZIP passed the pinned PHP host (6 tests, 54 assertions) and a fresh PostgreSQL 17.11/pgvector fixture (7 tests, 1,651 assertions). The PostgreSQL server stopped cleanly after the test.
+- The PostgreSQL cases covered same-tick saves, a journal buried behind 258 later rows, replay after the old key window, a deleted or mismatched receipt, legacy rows, actor relinking, two distinct FF references, native retargeting, and a forced receipt-index write failure.
+- Caprica compiled the Papyrus bridge with the three expected SKSE ModEvent declarations. The game and archive contracts (18 tests), report and FF fixtures, and journal render and race tests passed.
+- The independent Astra 6.3/max review cleared the exact combined SHA-256 d275adb01d1336b8feff4b42dc7bb9e02ce7e038307abe903605c5a6ccfde566 for isolated beta testing. The reproducible ZIP has 20 Awww! files and the 16 frozen Estrus files. Windows-casefold archive paths are disjoint.
+- Skyrim's saved quest state, interrupted stacks during reload, FF actor replacement, and callback timing in the game remain in-game checks. Use the checklist in docs/install.md. The live game and server were outside the scope of the test.

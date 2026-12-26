@@ -185,17 +185,13 @@ final class SceneReport
      */
     public static function reminder(array $summaries): ?string
     {
-        $summaries = array_values(array_filter($summaries, static fn (mixed $line): bool => is_string($line) && $line !== ''));
-        if ($summaries === []) {
-            return null;
+        foreach ($summaries as $line) {
+            if (is_string($line) && $line !== '' && mb_strlen($line, 'UTF-8') <= 200) {
+                // The complete observation carries its outcome, including withdrawal or readiness to fight.
+                return $line;
+            }
         }
-        $frequency = match (count($summaries)) {
-            1 => 'once',
-            2 => 'twice',
-            default => 'several times',
-        };
-        $line = 'The player has fussed over you playfully ' . $frequency . '. Last time: ' . $summaries[0];
 
-        return mb_strlen($line, 'UTF-8') <= 200 ? $line : null;
+        return null;
     }
 }

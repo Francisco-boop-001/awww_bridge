@@ -33,6 +33,14 @@ uiCheck(str_contains($whole, 'Past observation'), 'history must be labeled as a 
 uiCheck(str_contains($whole, 'journal entry does not verify which actor currently holds it'), 'FF identity limit must be clear');
 uiCheck(!str_contains($whole, 'In-game time 123'), 'raw game ticks must not be shown as dates');
 
+$indexed = awwwJournalRender($dto + ['actors' => [
+    ['characterId' => 41, 'label' => 'Stable <NPC>'],
+    ['characterId' => 100, 'label' => 'Stable <NPC>'],
+]], null, true, '/ui/plugin/awww-bridge/web/');
+uiCheck(str_contains($indexed, 'value="100">Stable &lt;NPC&gt; · CHIM character #100'), 'show the stable actor beyond the visible cards');
+uiCheck(str_contains($indexed, 'value="41">Stable &lt;NPC&gt; · CHIM character #41'), 'distinguish same-name actors by ID');
+uiCheck(!str_contains($indexed, 'value="99"'), 'the authoritative index must govern the choices');
+
 $npc = awwwJournalRender($dto, 41, false, '/ui/plugin/awww-bridge/web/');
 uiCheck(!str_contains($npc, '<form'), 'NPC tab must not expose the whole-journal filter');
 uiCheck(str_contains($npc, 'CHIM character #41'), 'NPC tab must show its exact CHIM character ID');

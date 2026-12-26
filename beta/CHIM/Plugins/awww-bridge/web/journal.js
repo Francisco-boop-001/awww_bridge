@@ -12,7 +12,7 @@
         return;
     }
 
-    var hasLoadedChoices = false;
+    var requestSerial = 0;
 
     function safeText(value, limit) {
         return typeof value === 'string' ? value.slice(0, limit) : '';
@@ -47,13 +47,14 @@
         var ids = [];
         var seen = Object.create(null);
 
-        overview.items.slice(0, 12).forEach(function (item) {
+        var choices = Array.isArray(overview.actors) ? overview.actors.slice(0, 112) : overview.items.slice(0, 12);
+        choices.forEach(function (item) {
             if (item && isCharacterId(item.characterId) && !seen[item.characterId]) {
                 seen[item.characterId] = true;
-                ids.push(item.characterId);
+                ids.push({id: item.characterId, label: safeText(item.label, 80)});
             }
         });
-        ids.sort(function (left, right) { return left - right; });
+        ids.sort(function (left, right) { return left.id - right.id; });
 
         clearChildren(filter);
         var all = document.createElement('option');
@@ -61,14 +62,14 @@
         all.textContent = 'All recorded characters';
         filter.appendChild(all);
 
-        ids.forEach(function (id) {
+        ids.forEach(function (choice) {
             var option = document.createElement('option');
-            option.value = String(id);
-            option.textContent = 'CHIM character #' + String(id);
+            option.value = String(choice.id);
+            option.textContent = (choice.label ? choice.label + ' · ' : '') + 'CHIM character #' + String(choice.id);
             filter.appendChild(option);
         });
 
-        filter.value = ids.some(function (id) { return String(id) === selected; }) ? selected : '';
+        filter.value = ids.some(function (choice) { return String(choice.id) === selected; }) ? selected : '';
     }
 
     function render(overview, selectedCharacterId) {
@@ -116,13 +117,17 @@
     }
 
     function routeFailure(answer) {
-        if (answer === null || !answer || answer.httpStatus !== 200) {
+        if (!answer || answer.httpStatus === 0) {
             return 'No response from CHIM. Check the server connection, then reopen this page.';
         }
-        if (answer.routeStatus === 409) {
+        var code = answer.httpStatus === 200 ? answer.routeStatus : answer.httpStatus;
+        if (code === 409) {
+            if (answer.body && answer.body.reason === 'save_witness_pending') {
+                return 'Waiting for Skyrim to report the loaded save. Try Show journal again shortly.';
+            }
             return 'The current CHIM load changed or no save is active. Load a save and reopen this page.';
         }
-        if (answer.routeStatus === 404) {
+        if (code === 404) {
             return 'The Awww! journal is unavailable. Check that awww-bridge is enabled.';
         }
         return 'CHIM could not load this journal.';
@@ -135,46 +140,54 @@
             return;
         }
 
-        loadButton.disabled = true;
-        setStatus('Loading recorded scenes…');
-        summary.textContent = 'Loading the selected journal…';
-        clearChildren(list);
-        var query = characterId === null ? null : {characterId: String(characterId)};
-        var request;
-        try {
-            request = bridge.callRoute('GET', 'journal', {query: query});
-        } catch (error) {
-            loadButton.disabled = false;
-            var failed = 'No response from CHIM. Check the server connection, then reopen this page.';
-            summary.textContent = failed;
-            setStatus(failed);
-            return;
+        var serial = ++requestSerial;
+        var selection = characterId === null ? '' : String(characterId);
+        function isCurrent() {
+            return serial === requestSerial && filter.value === selection;
         }
-
-        Promise.resolve(request).then(function (answer) {
-            loadButton.disabled = false;
-            if (!answer || answer.httpStatus !== 200 || answer.routeStatus !== 200) {
+        function showFailure(answer) {
+            if (isCurrent()) {
+                loadButton.disabled = false;
                 var failed = routeFailure(answer);
                 summary.textContent = failed;
                 setStatus(failed);
                 clearChildren(list);
+            }
+        }
+
+        loadButton.disabled = true;
+        setStatus('Loading recorded scenes…');
+        summary.textContent = 'Loading the selected journal…';
+        clearChildren(list);
+        var query = characterId === null ? null : {characterId: selection};
+        var request;
+        try {
+            request = bridge.callRoute('GET', 'journal', {query: query});
+        } catch (error) {
+            showFailure(null);
+            return;
+        }
+
+        Promise.resolve(request).then(function (answer) {
+            if (!isCurrent()) {
                 return;
             }
+            if (!answer || answer.httpStatus !== 200 || answer.routeStatus !== 200) {
+                showFailure(answer);
+                return;
+            }
+            loadButton.disabled = false;
             var count = render(answer.body, characterId);
             if (count < 0) {
                 setStatus('The journal response was incomplete.');
                 return;
             }
-            if (!hasLoadedChoices) {
+            if (characterId === null) {
                 addCharacterChoices(answer.body);
-                hasLoadedChoices = true;
             }
             setStatus(count === 0 ? 'No recorded scenes for this selection.' : 'Showing ' + String(count) + ' past observation(s).');
         }).catch(function () {
-            loadButton.disabled = false;
-            var failed = 'No response from CHIM. Check the server connection, then reopen this page.';
-            summary.textContent = failed;
-            setStatus(failed);
+            showFailure(null);
         });
     }
 
@@ -192,6 +205,8 @@
     });
 
     filter.addEventListener('change', function () {
+        requestSerial += 1;
+        loadButton.disabled = false;
         clearChildren(list);
         summary.textContent = 'Choose Show journal to load this character.';
         setStatus('The displayed records are hidden until you load the selected scope.');
