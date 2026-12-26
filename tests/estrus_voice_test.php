@@ -5,13 +5,17 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
 
 (function (): void {
     $keys = ['gameRequest', 'PROMPTS', 'awww_estrus_cry_source', 'awww_estrus_cry_event',
-        'awww_estrus_cry_ended', 'awww_estrus_cry_sound', 'PLAYER_NAME', 'SCRIPTLINE_LISTENER', 'INLINE_NARRATION_MODE',
-        'CHIM_TTS_PRONUNCIATION_BYPASS', 'PRESERVE_ASTERISKS_IN_CONTEXT'];
+        'awww_estrus_cry_ended', 'awww_estrus_cry_phase', 'awww_estrus_cry_sound', 'PLAYER_NAME',
+        'SCRIPTLINE_LISTENER', 'INLINE_NARRATION_MODE', 'CHIM_TTS_PRONUNCIATION_BYPASS',
+        'PRESERVE_ASTERISKS_IN_CONTEXT', 'AVOID_TTS_CACHE'];
     $backup = array_intersect_key($GLOBALS, array_flip($keys));
     try {
+        check(!function_exists('awwwEstrusQuickCry') && !function_exists('awwwEstrusQuickHold'),
+            'canned cry and hold helpers are removed');
         global $gameRequest;
         $gameRequest = ['ext_awww_estrus_cry'];
         $GLOBALS['awww_estrus_cry_source'] = 'a Dwemer contraption';
+        $GLOBALS['awww_estrus_cry_phase'] = 'While bound and naked, it is forcing relentless vaginal penetration on you.';
         $sounds = [];
         $cryDirections = [];
         for ($count = 1; $count <= 7; ++$count) {
@@ -20,43 +24,62 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
             $GLOBALS['INLINE_NARRATION_MODE'] = 'narrator';
             $GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'] = true;
             $GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] = false;
+            $GLOBALS['AVOID_TTS_CACHE'] = false;
             $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
             require __DIR__ . '/../server/prompts.php';
             $prompt = $GLOBALS['PROMPTS'][$gameRequest[0]];
             $render = $prompt['extra']['transformer'];
             if ($count < 7) {
                 $cryDirections[] = $prompt['cue'][0];
+                check(str_contains($prompt['cue'][0], 'While bound and naked'),
+                    'active cry cue includes physical phase context');
             }
+            if ($count > 1 && $count < 7) {
+                check(str_contains($prompt['cue'][0], "climax #{$count}"),
+                    'active cry cue tracks climax progression');
+            }
+            check(!str_contains($prompt['cue'][0], 'from restrained to startled'),
+                'cry cue uses visceral direction rather than tame framing');
             $sounds[] = $sound = $render('Ah! Hawke, wait. Let me fall, let me breathe!');
-            check(preg_match('/\A[A-Za-z]{2,7}, [a-z]{2,7}!\z/', $sound) === 1 && str_contains($prompt['cue'][0], 'personality'),
-                'one approved sound even when the first model line already contains a monologue');
+            check(preg_match('/\A[A-Za-z]{2,7}—[a-z]{2,7}!\z/u', $sound) === 1 && str_contains($prompt['cue'][0], 'personality'),
+                'one approved vocal fallback even when the first model line already contains a monologue');
+            $parts = explode('—', rtrim($sound, '!'));
+            check(count($parts) === 2 && strtolower($parts[0]) !== strtolower($parts[1]),
+                'vocal fallback uses two distinct beats');
             check($render('Let me fall, let me breathe!') === '' && $render('Another line.') === '',
                 'later streaming segments cannot extend the cry');
             check($GLOBALS['SCRIPTLINE_LISTENER'] === '' && $GLOBALS['INLINE_NARRATION_MODE'] === 'disabled',
                 'outcry has no audience or competing inline narrator');
-            check($GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] && !$GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'],
-                'dictionary and raw context cannot restore rejected words');
+            check($GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] && !$GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'] &&
+                $GLOBALS['AVOID_TTS_CACHE'],
+                'dictionary, raw context and shared TTS cache cannot corrupt the cry');
         }
         check(count(array_unique($cryDirections)) === 6, 'consecutive cries receive different acting directions');
         $GLOBALS['awww_estrus_cry_event']['recent'] = [awwwEstrusReactionSignature('Hah - the bell rings again!')];
         foreach (['Ohh - by the Nine, the bell rings again!', 'Hah - oh, the bell rings sweet!'] as $echo) {
             require __DIR__ . '/../server/prompts.php';
             $replacement = $GLOBALS['PROMPTS'][$gameRequest[0]]['extra']['transformer']($echo);
-            check(!str_contains(strtolower($replacement), 'bell') && awwwEstrusCryWords($replacement, []),
-                'a recycled image gets a short spoken alternative without a second generation');
+            check(!str_contains(strtolower($replacement), 'bell') && awwwEstrusVocalization($replacement),
+                'a recycled image falls back to a vocalization instead of a canned phrase');
         }
         foreach (['The bell!' => 'Oh, the bell again!', 'Gods!' => 'Oh, gods!'] as $prior => $echo) {
             $test = $GLOBALS['awww_estrus_cry_event'];
             $test['recent'] = [awwwEstrusReactionSignature($prior)];
-            check(awwwEstrusCryLine($test, $echo, []) !== $echo &&
-                awwwEstrusCryLine($test, 'Oh, mercy!', []) === 'Oh, mercy!',
+            check(awwwEstrusVocalization(awwwEstrusCryLine($test, $echo, [])) &&
+                awwwEstrusCryLine($test, 'Gods, too much!', []) === 'Gods, too much!',
                 'filler cannot disguise a one-word echo or veto an unrelated exclamation');
         }
+        $repeatVocal = $GLOBALS['awww_estrus_cry_event'];
+        $repeatVocal['recent'] = [awwwEstrusReactionSignature('Aah—nghh!')];
+        $variedVocal = awwwEstrusCryLine($repeatVocal, 'Aah—nghh!', []);
+        check($variedVocal !== 'Aah—nghh!' && awwwEstrusVocalization($variedVocal),
+            'repeated organic vocalization falls back to a varied vocalization');
         unset($GLOBALS['awww_estrus_cry_event']['recent']);
         check(count(array_unique($sounds)) === 7, 'replaying the same model refrain across seven claims varies the cry');
         $GLOBALS['PLAYER_NAME'] = 'Rook of Riften';
         $GLOBALS['awww_estrus_cry_event']['name'] = 'Actor A';
-        foreach (['Oh, gods…', 'By the Nine!', 'Gods!', 'I wasn’t expecting that!'] as $i => $words) {
+        foreach (['Oh, gods…', 'By the Nine!', 'Gods!', 'I wasn’t expecting that!',
+            'Ah! Too much!', 'Ngh! I can’t—!', 'Gods! Not again!', 'Aah—nghh!'] as $i => $words) {
             $GLOBALS['awww_estrus_cry_ended'] = $i % 2 === 1;
             $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
             $wire = awwwEstrusCryWire('Actor A');
@@ -65,7 +88,7 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
             $render = $prompt['extra']['transformer'];
             $spoken = $render($words);
             check($spoken === $words && $render('One more line!') === '',
-                "a short spoken cry survives once, including a queued cry ($i)");
+                "a short organic cry survives once, including a queued cry ($i)");
             $frame = "Actor A|ScriptQueue|$spoken/fear/Hawke//$spoken/1/Lydia/abc\r\n";
             check($wire($frame . $frame) === "Actor A|ScriptQueue|$words/fear///$words/1/explicit_disable_rechat/abc\r\n",
                 "one spoken cry reaches the final frame with no listener or rechat ($i)");
@@ -76,12 +99,13 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
         check($render('What a flash!') === 'What a flash!', 'a short name inside another word does not erase speech');
         foreach (['Ah, rOoK!', 'Hawke!', 'Actor A!', 'You startled me!', 'Help me!', 'Dragonborn!',
             '*gasps*', '[startled]', 'Look|command', 'My/voice', "First\nSecond", 'Ah! Another sentence.',
+            'First! Second! Third!',
             'An unexpected cry of ecstasy escapes you.', 'I really cannot believe this is happening all over again!'] as $unsafe) {
             $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
             require __DIR__ . '/../server/prompts.php';
             $render = $GLOBALS['PROMPTS'][$gameRequest[0]]['extra']['transformer'];
             check(awwwEstrusVocalization($render($unsafe)) && $render('Follow-up!') === '',
-                'addressed, narrated or malformed output gets only a short fallback');
+                'addressed, narrated, multi-sentence or malformed output gets only a short vocal fallback');
         }
     } finally {
         foreach ($keys as $key) {

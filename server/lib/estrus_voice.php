@@ -78,100 +78,49 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent, b
 function awwwEstrusCryDirection(array $prepared): string
 {
     $directions = [
-        'Let surprise cut a thought short.',
-        'Try to keep your composure until the last word.',
-        'Speak plainly in a sudden burst.',
-        'Let a few quiet words slip out.',
-        'Start in disbelief and catch your breath.',
-        'Give a sharp, startled exclamation.',
+        'Let overwhelming sensation snap your breath mid-word.',
+        'Try to bite it back and fail as the peak breaks through.',
+        'Let a ragged, breathless groan spill into a broken curse or fragment.',
+        'Lose your train of thought completely as the climax hits.',
+        'Give a sharp, shuddering involuntary cry you cannot hold back.',
+        'Let exhaustion and helpless pleasure strip away your composure.',
     ];
     $offset = crc32($prepared['key'][2]) + $prepared['count'];
     return $directions[$offset % count($directions)];
 }
 
-// If the model echoes itself, keep a spoken beat without a second provider call.
-// Skip recent alternatives and any that would address a named listener.
+// Accept a brief organic exclamation or vocalization from the character model.
+// If the model echoes itself or outputs unsafe prose, fall back to a varied
+// vocalization instead of canned English words.
 function awwwEstrusCryLine(array $prepared, #[SensitiveParameter] string $line, array $names): string
 {
-    if (!awwwEstrusCryWords($line, $names)) {
+    $validWords = awwwEstrusCryWords($line, $names);
+    $validVocal = !$validWords && strlen($line) <= 48 && awwwEstrusVocalization($line);
+    if (!$validWords && !$validVocal) {
         return awwwEstrusCrySound($prepared, $line);
     }
     $recent = $prepared['recent'] ?? [];
     if (!awwwEstrusRepeated($line, $recent, true)) {
         return $line;
     }
-    return awwwEstrusQuickCry($prepared, $names);
-}
-
-// No connector round trip. Rotate across the bank at a speaker-specific
-// stride so consecutive counts do not always follow the same script.
-function awwwEstrusQuickCry(array $prepared, array $names): string
-{
-    $choices = [
-        'Oh, mercy!', 'What a shock!', 'By the gods!', 'I can hardly breathe!',
-        'Oh, heavens!', 'My heart!', 'That took me by surprise!', 'Goodness!',
-        'Oh, my!', 'What a rush!', 'I felt that everywhere!', 'Gods, what was that?',
-        'I nearly lost my breath!', 'Oh, stars!', 'I can hardly think!',
-        'That caught me off guard!', 'Sweet mercy!', 'Oh, what a jolt!',
-        'I can still feel it!', 'By the Nine!', 'My head is spinning!',
-        'That was sudden!', 'Oh, my heart is racing!',
-    ];
-    $recent = $prepared['recent'] ?? [];
-    $seed = crc32(($prepared['name'] ?? '') . '|' . $prepared['key'][2]);
-    $start = $seed + (1 + $seed % (count($choices) - 1)) * $prepared['count'];
-    for ($i = 0; $i < count($choices); ++$i) {
-        $next = $choices[($start + $i) % count($choices)];
-        if (awwwEstrusCryWords($next, $names) && !awwwEstrusRepeated($next, $recent, true)) {
-            return $next;
-        }
-    }
     return awwwEstrusCrySound($prepared);
 }
 
-// Only sustained holds near a confirmed count use this shortcut. Entry
-// reactions and quiet stretches still get the full character prompt.
-function awwwEstrusQuickHold(array $offer, string $player): string
-{
-    $straining = awwwEstrusBaseStage($offer['stage']) === 's4';
-    $choices = $straining ? [
-        'There must be a weak spot somewhere.',
-        'If I could just get one arm loose!',
-        'Every time I move, it gets worse.',
-        'Steady now. I need to think.',
-        'Trapped like a rabbit in a snare!',
-        'There has to be a way out of this.',
-    ] : [
-        'My strength is giving out.',
-        'How long can this go on?',
-        'Even breathing takes an effort now.',
-        'I can barely feel my hands.',
-        'I refuse to give up now.',
-        'Just a little longer. I can hold on.',
-    ];
-    if (str_starts_with($offer['set'], 'machine')) {
-        $choices[] = $straining ? 'There must be a catch on this thing!' : 'Those gears just keep turning.';
-    } elseif (str_starts_with($offer['set'], 'tentacle')) {
-        $choices[] = $straining ? 'These coils keep slipping back into place!' : 'Will these things ever loosen their grip?';
-    }
-    $start = crc32($offer['name'] . '|' . $offer['id'] . '|' . $offer['seq']);
-    for ($i = 0; $i < count($choices); ++$i) {
-        $line = $choices[($start + $i) % count($choices)];
-        if (awwwEstrusReactionText($line, $player) && !awwwEstrusRepeated($line, $offer['recent'])) {
-            return $line;
-        }
-    }
-    return '';
-}
-
-// An outcry may be a single word. Keep the speaker's wording in one short
-// utterance, without importing a listener, a stage direction or another line.
+// An outcry may be a single word or a short burst with one internal exclamation.
+// Keep the speaker's wording in one short utterance, without importing a listener,
+// a stage direction, multi-sentence prose or another line.
 function awwwEstrusCryWords(string $line, array $names): bool
 {
     if (strlen($line) > 180 ||
-        preg_match("/\A[¡¿]?\p{L}(?:[\p{L}\p{M} '’…,–—-]|\.\.\.)*[.!?…]*\z/u", $line) !== 1 ||
-        preg_match_all("/\p{L}[\p{L}\p{M}]*(?:['’][\p{L}\p{M}]+)*/u", $line) > 8 ||
-        preg_match('/\b(?:you|your|yours|yourself|yourselves|thee|thou|thy|dragonborn|dovahkiin|dova|help me|save me|cry of ecstasy)\b/iu', $line) ||
+        preg_match("/\A[¡¿]?\p{L}(?:[\p{L}\p{M} '’…,–—-]|\.\.\.|[!?]+(?=\s+\p{L}))*[.!?…—-]*\z/u", $line) !== 1 ||
+        preg_match_all('/[!?]+\s+\p{L}/u', $line) > 1 ||
+        preg_match('/[!?]+\s+\p{L}.*\.\z/u', $line) !== 0 ||
         awwwEstrusVocalization($line)) {
+        return false;
+    }
+    $words = preg_match_all("/\p{L}[\p{L}\p{M}]*(?:['’][\p{L}\p{M}]+)*/u", $line);
+    if ($words < 1 || $words > 8 ||
+        preg_match('/\b(?:you|your|yours|yourself|yourselves|thee|thou|thy|dragonborn|dovahkiin|dova|help me|save me|cry of ecstasy)\b/iu', $line)) {
         return false;
     }
     foreach ($names as $name) {
@@ -183,7 +132,7 @@ function awwwEstrusCryWords(string $line, array $names): bool
     return true;
 }
 
-// For unusable speech, keep only a safe vocal sound as a fallback.
+// For unusable or repeated speech, keep only a safe vocal sound as a fallback.
 function awwwEstrusVocalization(string $text): bool
 {
     $beat = '(?:a{1,3}h{1,3}|ha{1,3}h?|h{1,2}n{1,3}h?|n{1,3}g?h{1,2}|o{1,3}h{1,3}|u{1,3}gh|uhh|ga{1,3}h|huh|mm+h?)';
@@ -205,8 +154,20 @@ function awwwEstrusCrySound(array $prepared, string $input = ''): string
         $first = ucfirst(strtolower($match[0]));
     }
     $step = [1, 3, 7, 9, 11, 13, 17, 19][($voice >> 4) % 8];
-    $second = $tails[($voice + $offset * $step) % count($tails)];
-    return $first . ', ' . $second . '!';
+    $recent = $prepared['recent'] ?? [];
+    $fallback = null;
+    for ($try = 0; $try < count($tails); ++$try) {
+        $second = $tails[($voice + $offset * $step + $try) % count($tails)];
+        if (strtolower($second) === strtolower($first)) {
+            continue;
+        }
+        $candidate = $first . '—' . $second . '!';
+        $fallback ??= $candidate;
+        if (!awwwEstrusRepeated($candidate, $recent, true)) {
+            return $candidate;
+        }
+    }
+    return $fallback ?? ($first . '—nngh!');
 }
 
 // CHIM may supply a new listener or rechat target after text transformation.

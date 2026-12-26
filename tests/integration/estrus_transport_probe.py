@@ -198,19 +198,49 @@ class Probe:
                         r"""if (($gameRequest[0] ?? '') === 'ext_awww_estrus_cry') {
             $contextDataFull[] = ['role'=>'assistant', 'content'=>'PreviousRefrainMarker'];
             $compactHistoryBlock = 'PreviousRefrainMarker';
+            $GLOBALS['PROMPT_NEARBY_SECTIONS'] = 'NearbyBloatMarker';
+            $GLOBALS['OGHMA_HINT'] = 'OghmaBloatMarker';
+            $rumorsText = 'RumorsBloatMarker';
+            $bookReadingTaskText = 'BookBloatMarker';
         }""")
         self.instrument("main.php", 'requireFilesRecursively(__DIR__.DIRECTORY_SEPARATOR."ext".DIRECTORY_SEPARATOR,"context.php");',
                         r"""if (($_GET['awww_fixture_cry'] ?? '') === '1') {
         $GLOBALS['SCRIPTLINE_LISTENER'] = 'Hawke';
+        $trace = getenv('AWWW_TRACE');
         if ($gameRequest[0] === 'ext_awww_estrus_reaction') {
-            $trace = getenv('AWWW_TRACE');
             file_put_contents($trace . '/stage-cue', json_encode([$request, $gameRequest[3], $GLOBALS['HERIKA_NAME'],
                 $GLOBALS['FORCE_MAX_TOKENS'] ?? null]));
-            $text = $GLOBALS['awww_estrus_offer']['hold'] ? 'I can still think!' :
+            file_put_contents($trace . '/entries', "model_stage\n", FILE_APPEND | LOCK_EX);
+            $offer = $GLOBALS['awww_estrus_offer'];
+            $text = $offer['hold'] ? 'I can still think!' :
                 'No! The whole floor is shaking and the gears are still turning!';
-            if ($GLOBALS['awww_estrus_offer']['stage'] === 's6') $text = 'Still standing!';
-            if ($GLOBALS['awww_estrus_offer']['deferred']) $text = 'A moment to breathe!';
-            if ($GLOBALS['awww_estrus_offer']['stage'] === 's62') $text = 'My resolve holds!';
+            if ($offer['hold'] && ($offer['count'] ?? 0) > 0) {
+                $holdLines = [
+                    'My jaw aches from biting it back.',
+                    'These straps tighten every time I pull.',
+                    'Steady breath, just stay upright now.',
+                    'Arms are shaking, barely holding on.',
+                    'Steel nerve is wearing thin here.',
+                    'Cold sweat running down my ribs.',
+                ];
+                $idxFile = $trace . '/hold-idx';
+                $idx = is_file($idxFile) ? (int) file_get_contents($idxFile) : 0;
+                file_put_contents($idxFile, (string) ($idx + 1), LOCK_EX);
+                $text = $holdLines[$idx % count($holdLines)];
+            }
+            if ($offer['stage'] === 's6') $text = 'Still standing!';
+            if ($offer['deferred']) $text = 'A moment to breathe!';
+            if ($offer['stage'] === 's62') $text = 'My resolve holds!';
+            if ($offer['hold']) {
+                if (empty($GLOBALS['AVOID_TTS_CACHE'])) throw new RuntimeException('AVOID_TTS_CACHE must be set for hold');
+                Translation::$response = false;
+                $GLOBALS['LAST_LLM_RESPONSE']['mood'] = 'fear';
+                $GLOBALS['TRANSFORMER_FUNCTION'] = $TRANSFORMER_FUNCTION;
+                $GLOBALS['INLINE_NARRATION_MODE'] = 'disabled';
+                $GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] = true;
+                returnLines([$text]);
+                return;
+            }
             $line = $TRANSFORMER_FUNCTION($text);
             if (is_file($trace . '/repeat-stage')) {
                 if ($line !== '') throw new RuntimeException('Repeated motif reached TTS');
@@ -229,7 +259,34 @@ class Probe:
             echo $GLOBALS['HERIKA_NAME'] . "|ScriptQueue|Extra line/fear/Hawke///1/Lydia/def\r\n";
             return;
         }
-        if ($gameRequest[0] === 'ext_awww_estrus_cry') throw new RuntimeException('Cry reached dialogue model');
+        if ($gameRequest[0] === 'ext_awww_estrus_cry') {
+            if (isset($GLOBALS['FORCE_MAX_TOKENS'])) throw new RuntimeException('FORCE_MAX_TOKENS must stay unset for cries');
+            if (empty($GLOBALS['AVOID_TTS_CACHE'])) throw new RuntimeException('AVOID_TTS_CACHE must be set for cries');
+            if (!empty($contextDataFull) || ($compactHistoryBlock ?? '') !== '' ||
+                ($GLOBALS['PROMPT_NEARBY_SECTIONS'] ?? '') !== '' || ($GLOBALS['OGHMA_HINT'] ?? '') !== '' ||
+                ($rumorsText ?? '') !== '' || ($bookReadingTaskText ?? '') !== '') {
+                throw new RuntimeException('Non-essential cry prompt bloat was not cleared');
+            }
+            if (!$GLOBALS['AWWW_TEST_VOICE']['history_clean']) {
+                throw new RuntimeException('Old dialogue leaked into cry prompt');
+            }
+            file_put_contents($trace . '/entries', "model_cry\n", FILE_APPEND | LOCK_EX);
+            $organic = [
+                'Ah! Too much!', 'Ngh—can’t stop!', 'Gods, it hit hard!', 'Aah—nghh!',
+                'Hnn! Make it quit!', 'No, breaking apart!', 'Ooh—legs went numb!', 'Hah—chest is burning!',
+                'Dammit, deeper still!', 'Ugh—no breath left!', 'Ahh—still shaking!', 'Ngh! My mind blanked!',
+                'Hah! Straight through!', 'Oh—heat won’t fade!', 'Hnn—barely standing!', 'Aah! Nerve on fire!',
+                'Ugh—spine locked up!', 'Gods! Pulse is roaring!', 'Oh—knees gave out!', 'Hah—lost control!',
+            ];
+            $count = (int) ($GLOBALS['awww_estrus_cry_event']['count'] ?? 1);
+            $line = $organic[($count - 1) % count($organic)];
+            $GLOBALS['LAST_LLM_RESPONSE']['mood'] = 'fear';
+            $GLOBALS['TRANSFORMER_FUNCTION'] = $TRANSFORMER_FUNCTION;
+            $GLOBALS['INLINE_NARRATION_MODE'] = 'disabled';
+            $GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] = true;
+            returnLines([$line]);
+            return;
+        }
         $result = $GLOBALS['AWWW_TEST_VOICE'] + ['listener'=>$GLOBALS['SCRIPTLINE_LISTENER']];
         echo "AWWW_CRY=" . json_encode($result, JSON_THROW_ON_ERROR) . PHP_EOL;
         return;
@@ -847,7 +904,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             assert "personality" in result["cue"], result
             assert "rings out" not in result["data"]
             assert result["history_clean"], "old dialogue leaked into outcry prompt"
-            assert sound and len(sound.split()) <= 8 and not result["vocal_only"], sound
+            assert sound and len(sound.split()) <= 8, sound
             assert result["audio"] == [[sound, sound, sound]], "one matching TTS, subtitle and history entry"
             if veto:
                 assert not frames, frames
@@ -1048,9 +1105,8 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
         new_pose = "Estrus_Machine01_S46"
         assert self.send(1401, "legacy", ff_packet("sample", "75-2", seq=3, scene=new_pose, count=0)) == (200, CLOSE)
         assert stage(3, new_pose, **ff_turn) == [] and not cue.exists()
-        assert stage(3, new_pose, mode="hold", **ff_turn,
-                     answer=lambda token: ff_packet("proof", "75-2", challenge=token)) == [
-                         f"{ff}|ScriptQueue|I can still think!/fear////1/explicit_disable_rechat/abc"]
+        assert quick_frame(stage(3, new_pose, mode="hold", **ff_turn,
+                     answer=lambda token: ff_packet("proof", "75-2", challenge=token)), ff) == "I can still think!"
         assert "going on for a while" in cue.read_text() and "concentration" in cue.read_text()
         assert stage(3, new_pose, mode="hold", **ff_turn) == []
         # An accepted native callback can arrive without its matching count packet.
@@ -1240,9 +1296,9 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             phase = "Estrus_Tentacle01_S43" if n < 6 else "Estrus_Tentacle01_S61"
             self.stamp = origin + round(second * 1e9)
             early_packet(kind="sample", seq=2*n, scene=phase, count=n)
-            before = self.entries().count("connector")
+            before = self.entries().count("model_cry")
             line = offer_cry(2*n, n, phase, mark="74-8")
-            assert line and line["event"] == "ext_awww_estrus_cry" and self.entries().count("connector") == before
+            assert line and line["event"] == "ext_awww_estrus_cry" and self.entries().count("model_cry") == before + 1
             if n not in gaps:
                 continue
             self.stamp = origin + gaps[n]*10**9
@@ -1255,13 +1311,14 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
                 to_jsonb(floor(extract(epoch from now()))::bigint-40)), '{{awww_estrus,active,count_at}}',
                 to_jsonb(floor(extract(epoch from now()))::bigint-{age})), '{{awww_estrus,active,reaction_at}}', '1'),
                 '{{awww_estrus,active,reactions,s{4 if n < 6 else 6}_hold}}', '1') WHERE npc_name='{actor}'""")
+            before_stage = self.entries().count("model_stage")
             frames = stage(2*n+1, phase, n, mark="74-8", mode="hold")
-            assert len(quick_frame(frames, actor).split()) > 2 and self.entries().count("connector") == before
+            assert len(quick_frame(frames, actor).split()) > 2 and self.entries().count("model_stage") == before_stage + 1
             comments.append(gaps[n])
         assert list(map(int, order.read_text().split())) == list(range(1,13))
         assert json.loads(self.sql(state))["cry_claims"] == list(range(1,13))
         assert comments == list(gaps.values())
-        print("PASS 12 ordered cries and 5 eligible long-stage comments at 100% with accelerated Rikke gaps, "
+        print("PASS 12 ordered organic cries and 5 eligible organic long-stage comments at 100% with accelerated Rikke gaps, "
               f"offline voice in {time.monotonic()-started:.1f}s", flush=True)
 
         # Reverse arrival and slow voice. A second passive count must not make

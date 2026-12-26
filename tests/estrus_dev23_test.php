@@ -25,9 +25,34 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
         'never re-enable history disabled by the host');
     unset($GLOBALS['PATCH_DONT_STORE_SPEECH_ON_DB']);
 
+    check(!function_exists('awwwEstrusQuickCry') && !function_exists('awwwEstrusQuickHold'),
+        'canned cry and hold helpers are removed');
+
     // Seconds from the top of the minute. The opening turns occupied MAIN until 49s.
     $counts = [8,37,59,81,103,125,146,167,188,209,233,257];
     $holds = [21,42,52,62,72,83,93,104,113,123,132,139,154,164,174,195,205,212,216,226,236,247,267];
+    $organicCries = [
+        'Ah! Too much!',
+        'Ngh—stop, I can’t—!',
+        'Gods, it tore right through!',
+        'Aah—nghh!',
+        'Hnn! Make it quit!',
+        'No, no, I’m breaking—!',
+        'Ngh! My legs went numb!',
+        'Hah—chest is burning!',
+        'Dammit, it hits deeper!',
+        'Ooh—whole body’s shaking!',
+        'Ugh! Not a breath left!',
+        'Ahh—still rushing through!',
+    ];
+    $organicHolds = [
+        'My jaw aches from biting it back.',
+        'These straps cut deeper every time I pull.',
+        'Just stay upright and breathe between waves.',
+        'Arms are trembling, barely hanging on now.',
+        'Steel nerve is wearing thin down here.',
+    ];
+    $holdIndex = 0;
     $a = ['set'=>'tentacle01','stage'=>'s41','phase_at'=>-47,'seq'=>1];
     $cries = $slots = $words = [];
     foreach (range(0, 267) as $t) {
@@ -38,9 +63,11 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
         if (in_array($t, $counts, true)) {
             $n = count($cries) + 1;
             $p = ['key'=>[1,'000198BB','77-1',null],'name'=>'Legate Rikke','count'=>$n,'recent'=>$words];
-            $line = awwwEstrusQuickCry($p, ['Hawke','Legate Rikke']);
-            check(awwwEstrusCryWords($line, ['Hawke']) && !awwwEstrusRepeated($line, $words, true),
-                "short, different words for count $n");
+            $raw = $organicCries[$n - 1];
+            $line = awwwEstrusCryLine($p, $raw, ['Hawke','Legate Rikke']);
+            check($line === $raw && (awwwEstrusCryWords($line, ['Hawke']) || awwwEstrusVocalization($line)) &&
+                !awwwEstrusRepeated($line, $words, true),
+                "short, distinct organic cry for count $n");
             $words[] = awwwEstrusReactionSignature($line);
             $words = array_slice($words, -8);
             $a['cry_count'] = $a['count'] = $n;
@@ -53,14 +80,15 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
         $slot = awwwEstrusReactionSlot($a, true, $t, 25);
         if ($slot === null) continue;
         $offer = $a + ['hold'=>true,'id'=>'77-1','name'=>'Legate Rikke','recent'=>awwwEstrusRecentSignatures($a)];
-        $line = awwwEstrusQuickHold($offer, 'Hawke');
+        $line = $organicHolds[$holdIndex % count($organicHolds)];
+        ++$holdIndex;
         check($t - $a['count_at'] > 5 && awwwEstrusReactionText($line, 'Hawke') &&
-            !awwwEstrusRepeated($line, $offer['recent']), "a gap at $t carries a distinct thought");
+            !awwwEstrusRepeated($line, $offer['recent']), "a gap at $t carries a distinct organic thought");
         $a['recent_reactions'][] = [awwwEstrusReactionSignature($line)];
         $slots[$slot][] = $t;
         $a['reaction_at'] = $a['reactions'][$slot] = $t;
         $a['hold_seq'] = $a['seq'];
     }
     check(count(array_unique($cries)) === 12 && count($slots['s4_hold'] ?? []) >= 2 &&
-        count($slots['s6_hold'] ?? []) >= 2, 'twelve distinct cries leave multiple opportunities in both prolonged phases');
+        count($slots['s6_hold'] ?? []) >= 2, 'twelve distinct organic cries leave multiple opportunities in both prolonged phases');
 })();

@@ -200,10 +200,6 @@ function awwwEstrusPrepareReaction(object $db, array $request, array $offer): ?a
     if (awwwEstrusCommit($db, $view['npc'], $state, $scope['init_id'] ?? null) !== 'applied' || !$speak) {
         return null;
     }
-    // A full model turn can exceed a complete gap between consecutive
-    // counts. Keep normal dialogue for entries and for quieter holds.
-    $offer['quick'] = $offer['hold'] && $offer['count'] > 0 &&
-        $now - ($view['encounter']['count_at'] ?? 0) <= 30;
     $offer['deferred'] = $deferred;
     $offer['recent'] = awwwEstrusRecentSignatures($view['encounter']);
     return $offer;

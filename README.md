@@ -1,5 +1,16 @@
 # Awww! to CHIM
 
+## Organic Estrus speech in 0.1.0-dev.24
+
+**Coming from dev.22 or dev.23, update only the Awww! server plugin.** Keep your current Skyrim bridge. If you use an older listener, install the matching game files as well. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.
+
+- Removed all canned cry and sustained-hold replies. Both verified cries and sustained-stage holds now go through the character model.
+- Cries receive active phase and pose context, climax count progression, visceral acting directions, and slimmed prompt context without forcing a low token cap.
+- Brief organic exclamations (up to eight words, allowing one internal exclamation or cut-off dash) and brief vocalizations pass through unaddressed. Repeated or malformed output falls back to a brief varied vocalization instead of canned English lines.
+- All dev.23 lock-freedom, count ordering, 15-second delivery deadline, stall expiry, `AVOID_TTS_CACHE`, mute controls, and canceled history suppression remain in place.
+
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#organic-speech-in-010-dev24).
+
 ## Estrus speech in 0.1.0-dev.23
 
 **Coming from dev.22, update only the Awww! server plugin.** Keep your current Skyrim bridge. If you use an older listener, install the matching game files as well. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.

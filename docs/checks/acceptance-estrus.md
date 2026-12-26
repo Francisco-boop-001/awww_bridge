@@ -1,6 +1,6 @@
 # Awww! Estrus milestone 1 acceptance
 
-The current build is [0.1.0-dev.23](#ordered-speech-in-010-dev23). Earlier sections record the checks for each build.
+The current build is [0.1.0-dev.24](#organic-speech-in-010-dev24). Earlier sections record the checks for each build.
 
 The initial candidate was `0.1.0-dev.4`. It adds `AwwwEstrusListener.pex` inside the existing Awww! bridge package. The ESP sets `AwwwEstrusSendEnabled` to `0.0`. The server defaults Estrus recording off. The published alpha.1 assets are prior releases.
 
@@ -216,3 +216,20 @@ The extracted package passed the pinned CHIM HTTP and PostgreSQL probe. At 100% 
 Reversed offers and 4.1 seconds of blocked synthesis delivered 1, 2 and 3 in order. A voice blocked beyond 15 seconds yielded to a fresh comment and the next cry. An expired or interrupted stage request released its opportunity while its provider was still running. No canceled line appeared in the checked prechat or chat rows. Both mute controls applied at final delivery. The separate actor checks included paired and unpaired FF actors and changed load and speaker cases.
 
 The server package SHA-256 is b013ac4d72282795f2dcf86e600afcbcb9ad2348ee43a2529717f514f9b06269. The complete ZIP SHA-256 is 61712636e05f3134a4a7ff46336706beea30540e63147d0d6e7cb0d96d4d2afa.
+
+## Organic speech in 0.1.0-dev.24
+
+This server update removes all canned Estrus cry and sustained-hold replies and routes both through the character model. It reuses the five dev.22 Skyrim runtime files. Update the server plugin between encounters. Keep the listener enabled and keep ShARMAT's speech switch on for the positive check.
+
+### Disposable gameplay check
+
+1. Update only the Awww! server plugin to `0.1.0-dev.24` (keep the dev.22/dev.23 game bridge). Set spontaneous reaction chance to 100% and cooldown to 25 seconds for testing, noting the original values.
+2. Start a Tentacle01 or Tentacle02 encounter. Verify each observed count produces a brief, unaddressed, visceral character-voiced cry (not canned phrases like "Oh, mercy!" or "Goodness!"). Note actual sample-to-playback latency against the 15-second server delivery deadline.
+3. Let sustained stages 4 and 6 run past 30 seconds and verify organic character-voiced hold thoughts appear in quiet gaps without requesting replies or repeating earlier phrasing.
+4. Repeat with spontaneous chance at 0% (cries remain eligible) and with ShARMAT speech muted (no cries). Restore both original settings.
+
+### Offline results for dev.24
+
+All 19 extracted server files matched `server/` byte-for-byte. Verified PHP lint, `tests/run.php` (512 checks), Python ESP and package tests (3/3), Papyrus source contracts (3/3), isolated PostgreSQL actor checks (80 checks), and the full network-isolated CHIM HTTP transport probe against the extracted `chim-plugin.tar.gz` (including 31 settings checks, 12 ordered organic cries, and 5 organic long-stage holds with `FORCE_MAX_TOKENS` unset, `AVOID_TTS_CACHE` enabled, and cry prompt bloat cleared).
+
+The server package SHA-256 is a8c201d9b1d74aabd99aae79ddd3b12d5c4e1bbe8a328b46202ab074cede5cf1. The complete ZIP SHA-256 is 70aa6169ef0d90b8885465442987d11ae0a60a8ee2749c9fcdd9f2cd4acda421. Live model tone, connector latency against the 15-second deadline, and audible Skyrim playback require a gameplay test.

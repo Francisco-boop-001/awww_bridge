@@ -2,12 +2,17 @@
 declare(strict_types=1);
 
 // A verified one-breath performance is not a continuation of the chat.
-// Keep the world and character, without feeding prior lines back as examples.
+// Keep the world, persona, and core instructions, without feeding prior lines or
+// unrelated context bloat that slows down organic cry generation.
 // These are request-local buffers. Ordinary dialogue and stored history are untouched.
 if (($GLOBALS['gameRequest'][0] ?? null) === 'ext_awww_estrus_cry' && isset($GLOBALS['awww_estrus_cry_source'])) {
-    $GLOBALS['contextDataFull'] = $GLOBALS['contextDataWorld'] ?? [];
+    $GLOBALS['contextDataFull'] = [];
     $GLOBALS['compactHistoryBlock'] = '';
     $GLOBALS['memoryInjectionCtx'] = [];
+    $GLOBALS['PROMPT_NEARBY_SECTIONS'] = '';
+    $GLOBALS['OGHMA_HINT'] = '';
+    $GLOBALS['rumorsText'] = '';
+    $GLOBALS['bookReadingTaskText'] = '';
 }
 
 try {

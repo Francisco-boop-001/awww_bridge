@@ -390,8 +390,8 @@ check(($GLOBALS['awww_estrus_cry_source'] ?? null) === 'a Dwemer contraption' &&
 require __DIR__ . '/../../server/prompts.php';
 $prompts = $GLOBALS['PROMPTS']['ext_awww_estrus_cry'] ?? [];
 $GLOBALS['SCRIPTLINE_LISTENER'] = 'Dova';
-check(str_contains($prompts['cue'][0] ?? '', 'has ended') &&
-    preg_match('/\A[A-Za-z]+, [a-z]+!\z/', ($prompts['extra']['transformer'])('Ah! A long refrain.')) === 1 &&
+check(str_contains($prompts['cue'][0] ?? '', 'just ended') &&
+    preg_match('/\A[A-Za-z]+—[a-z]+!\z/u', ($prompts['extra']['transformer'])('Ah! A long refrain.')) === 1 &&
     ($prompts['extra']['transformer'])('A second line!') === '' &&
     $GLOBALS['SCRIPTLINE_LISTENER'] === '', 'the delayed cry uses past tense, one sound and an empty listener');
 check(ob_get_level() === $level + 1, 'only the claimed outcry installs a final wire guard');

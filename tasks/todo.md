@@ -145,3 +145,21 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - The second pass found canceled model calls still blocked fresh comments. Reproduced it, replaced the lifetime semaphore with a ticket for the current reaction, and tested replacement while the old request remained blocked. The third pass cleared the package with no objections.
 - The final extracted package passed the full private HTTP probe including 12 ordered cries and five selected eligible comments at 100%, plus the 18- and 20-count replays. Passed 475 PHP checks, 18 PHP file lints, 80 private actor checks, 31 settings checks, three Papyrus contracts and three Python package and ESP tests. All 19 server files matched the checkout and all five Skyrim binaries matched the published dev.22 game ZIP.
 - Server package SHA-256 b013ac4d72282795f2dcf86e600afcbcb9ad2348ee43a2529717f514f9b06269. The local candidate has not been published or installed. The live game and server were untouched. Actual voice timing and playback require a game test.
+
+# Remove canned Estrus cries and holds; restore organic LLM path
+
+- [x] Add failing unit tests for removed canned helpers, visceral cry cue/directions, internal exclamation handling, and vocalization-only repeat/invalid fallback.
+- [x] Update `server/lib/estrus_voice.php`, `server/lib/estrus_cry.php`, and `server/lib/estrus_reaction.php` to remove canned replies and keep organic cries/holds varied and safe.
+- [x] Update `server/prerequest.php`, `server/prompts.php`, `server/context_pre.php`, and `server/context.php` so cries and holds reach the character model with slimmed cry context and fresh delivery gates.
+- [x] Update `tests/integration/estrus_transport_probe.py` to exercise organic model generation, `returnLines`, wire filtering, ordering, stall handling, and history suppression.
+- [x] Verify with PHP lint, PHP unit tests, Python unit tests, Papyrus contract tests, disposable PostgreSQL integration checks, and the network-isolated CHIM transport probe.
+- [x] Confirm zero canned strings remain in `server/` and record review notes.
+
+## Review
+
+- Removed `awwwEstrusQuickCry()` and `awwwEstrusQuickHold()` completely and turned `server/context.php` into a pre-LLM freshness gate (`AVOID_TTS_CACHE = true`) so both cries and sustained holds go through the character model (`call_llm()`). `server/context.php` remains in `SERVER_FILES` so in-place upgrades overwrite `dev.23`.
+- Slimmed non-essential prompt bloat (`contextDataFull`, `compactHistoryBlock`, `memoryInjectionCtx`, `PROMPT_NEARBY_SECTIONS`, `OGHMA_HINT`, `rumorsText`, `bookReadingTaskText`) on `ext_awww_estrus_cry` in `context_pre.php` to keep organic LLM cry calls fast and focused without setting `FORCE_MAX_TOKENS`.
+- Updated cry cues and acting directions to visceral, raw involuntary-climax prompts with active phase context and climax count progression (`climax #N`), allowed one internal `!`/`?` burst and cut-off dashes (<=8 words), and switched repeat/invalid fallbacks to varied em-dash vocalizations (`Ah—nghh!`). Removed the vocalization skip in `awwwEstrusApproveCry()` so organic/fallback vocalizations are also fingerprinted in `recent_cries`.
+- Preserved all `dev.23` lock-freedom, count-ticket ordering, 3s reorder grace, 15s freshness deadline, stall expiry, mute switches, and `PATCH_DONT_STORE_SPEECH_ON_DB` history suppression.
+- Verified in `DwemerAI4Skyrim3-test2`: PHP lint passed across all server/test files, `tests/run.php` passed (`OK 512 checks`), Python ESP/package tests passed (3/3), Papyrus contract checks passed (3/3), `unified_actor_pg.php` passed (`OK 80 isolated PostgreSQL actor integration checks`), and the full network-isolated CHIM HTTP transport probe passed including 31 settings checks and 12 ordered organic cries + 5 organic long-stage holds.
+- Bumped version to `0.1.0-dev.24` (server-only update; reuses the five `dev.22` Skyrim runtime files). `awww_bridge-0.1.0-dev.24.dwpkg` SHA-256: `a8c201d9b1d74aabd99aae79ddd3b12d5c4e1bbe8a328b46202ab074cede5cf1`. `AwwwCHIMBridge-0.1.0-dev.24.zip` SHA-256: `70aa6169ef0d90b8885465442987d11ae0a60a8ee2749c9fcdd9f2cd4acda421`. `chim-plugin.tar.gz` SHA-256: `c1da9f61ef0d0c894d2cf8175ef78a366fae312a7fbc69d4c45b95d5f09bc51d`. Live LLM tone, connector latency against the 15s deadline, and audible Skyrim playback require an in-game/live-model test.

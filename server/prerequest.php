@@ -17,6 +17,7 @@ if (($gameRequest[0] ?? null) === 'ext_awww_estrus_reaction') {
         $wire = awwwEstrusReactionWire($offer['name'], (string) ($GLOBALS['PLAYER_NAME'] ?? ''), $current);
         if (ob_start($wire, 1)) {
             $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;
+            $GLOBALS['AVOID_TTS_CACHE'] = true;
             $gameRequest[3] = 'A spontaneous reaction to the current situation.';
             return;
         }
@@ -39,8 +40,10 @@ try {
             ob_start(awwwEstrusCryWire($prepared['name'], null, $prepared), 1)) {
             unset($GLOBALS['awww_estrus_cry_signal']);
             $GLOBALS['FUNCTIONS_ARE_ENABLED'] = false;
+            $GLOBALS['AVOID_TTS_CACHE'] = true;
             $GLOBALS['awww_estrus_cry_source'] = $cry['source'];
             $GLOBALS['awww_estrus_cry_ended'] = $cry['ended'];
+            $GLOBALS['awww_estrus_cry_phase'] = $cry['phase'] ?? null;
             $GLOBALS['awww_estrus_cry_event']['recent'] = $cry['recent'];
             $gameRequest[3] = 'A spontaneous exclamation.';
             return;

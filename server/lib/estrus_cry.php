@@ -424,6 +424,7 @@ function awwwEstrusClaimCry(
             return null;
         }
         return ['source' => awwwEstrusSource($encounter['set']), 'ended' => !$view['active'],
+            'phase' => awwwEstrusPhase($encounter['set'], $encounter['stage'] ?? null, true, $view['active']),
             'recent' => $encounter['recent_cries'] ?? []];
     }
     return null;
@@ -462,9 +463,6 @@ function awwwEstrusApproveCry(array $prepared, #[SensitiveParameter] string $lin
         $view = awwwEstrusClaimView($prepared);
         if ($view === null) {
             return false;
-        }
-        if (awwwEstrusVocalization($line)) {
-            return true;
         }
         try {
             $state = $view['state'];

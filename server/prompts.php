@@ -44,22 +44,25 @@ $source = $GLOBALS['awww_estrus_cry_source'] ?? null;
 if (($gameRequest[0] ?? null) !== 'ext_awww_estrus_cry' || !is_string($source)) {
     return;
 }
-$opening = !empty($GLOBALS['awww_estrus_cry_ended'])
-    ? "Your encounter with {$source} has ended. This is a brief involuntary reaction to what just happened. "
-    : "You are caught by {$source}, the cause of your involuntary climax. ";
+$phase = $GLOBALS['awww_estrus_cry_phase'] ?? null;
 $prepared = $GLOBALS['awww_estrus_cry_event'];
+$count = max(1, (int) ($prepared['count'] ?? 1));
+$opening = !empty($GLOBALS['awww_estrus_cry_ended'])
+    ? "Your encounter with {$source} just ended, and a sharp involuntary climax still hits you. "
+    : "You are caught by {$source}. " . (is_string($phase) && $phase !== '' ? $phase . ' ' : '') .
+      ($count > 1 ? "Another involuntary climax tears through you (climax #{$count}). " : "An involuntary climax tears through you. ");
 unset($GLOBALS['awww_estrus_cry_sound']);
 // Keep narration and translation from replacing the approved line in returnLines().
 $GLOBALS['INLINE_NARRATION_MODE'] = 'disabled';
 $GLOBALS['PRESERVE_ASTERISKS_IN_CONTEXT'] = false;
 $GLOBALS['CHIM_TTS_PRONUNCIATION_BYPASS'] = true;
+$GLOBALS['AVOID_TTS_CACHE'] = true;
 $GLOBALS['PROMPTS'][$gameRequest[0]] = [
     'cue' => [
-        $opening . "Let out one unexpected cry of ecstasy into the air. It has no addressee. " .
-        "Use a few words of your own, at most eight in one breath. " .
-        "Let your personality shape the delivery, from restrained to startled. " .
-        awwwEstrusCryDirection($prepared) . " Use fresh, direct language. Avoid recurring metaphors, prayers and refrains. " .
-        "No names, second person, requests, narration, actions or follow-up.",
+        $opening . "Let out one raw, involuntary climax cry into the air — breathless, visceral, and unfiltered, never polite or mild. " .
+        "It has no addressee. Let your own voice and personality shape it: a broken gasp, moan, curse, or ragged handful of words in one breath (at most 8 words). " .
+        awwwEstrusCryDirection($prepared) . " Use fresh wording; avoid repeating earlier cries, prayers, or refrains. " .
+        "No names, second person, requests, narration, actions, or follow-up.",
     ],
     'extra' => [
         'transformer' => static function (string $line) use ($prepared): string {
