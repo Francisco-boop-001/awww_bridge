@@ -1,0 +1,63 @@
+{
+  "id": "awww-bridge",
+  "name": "Awww! Journal",
+  "version": "0.2.0-beta.1",
+  "api": "^1.0",
+  "entry": "AwwwBridge\\AwwwBridgePlugin",
+  "autoload": {
+    "psr-4": {
+      "AwwwBridge\\": "src/"
+    }
+  },
+  "requires": {
+    "game_files": ["Awww.esp", "AwwwChim4Bridge.esp"]
+  },
+  "hooks": [
+    "game.event.received",
+    "dialogue.context.sections",
+    "dialogue.request.received"
+  ],
+  "settings": {
+    "record_scenes": {
+      "type": "boolean",
+      "default": true,
+      "label": "Record Awww! Scenes",
+      "description": "Store normalized Awww! scene receipts in this playthrough's CHIM history."
+    },
+    "recall_in_prompts": {
+      "type": "boolean",
+      "default": true,
+      "label": "Recall Awww! History",
+      "description": "Add a short, actor-scoped reminder to the touched NPC's player turn."
+    },
+    "mention_kisses": {
+      "type": "boolean",
+      "default": true,
+      "label": "Mention Kisses",
+      "description": "Include kiss, peck and chin-touch details in private scene receipts."
+    }
+  },
+  "event_types": {
+    "scene_receipt": {
+      "description": "A private, normalized Awww! scene receipt for its journal.",
+      "visible_to_npcs": false,
+      "lifetime_hours": 744,
+      "roles": ["subject"],
+      "fields": {
+        "event_key": {"type": "string", "required": true, "description": "The one-use key from the game listener."},
+        "form_id": {"type": "string", "required": true, "description": "The exact eight-character runtime reference."},
+        "actor_ref": {"type": "string", "required": false, "description": "The canonical plugin and local form for a stable reference."},
+        "marker": {"type": "string", "required": false, "description": "The actor-local marker for an FF reference; absent for stable references."},
+        "label": {"type": "string", "required": true, "description": "The CHIM actor label captured when the scene was accepted."},
+        "end": {"type": "enum", "options": ["left", "enough", "fight", "cut"], "required": true, "description": "The normalized scene ending."},
+        "seconds": {"type": "integer", "required": true, "description": "The reported scene duration in seconds."},
+        "mood": {"type": "enum", "options": ["startled", "puzzled", "relieved", "wary", "annoyed", "furious", "surprised", "amused", "curious", "shy", "relaxed", "warm", "content", "happy", "dreamy", "blissful", "bashful", "flustered", "adoring", "soft", "cozy", "glaring", "huffing", "fuming", "pouting", "giggling", "smiling", "teasing", "smirking", "melting", "warming up"], "required": false, "description": "A recognized Awww! mood label."},
+        "counts": {"type": "string", "required": true, "description": "The twelve fixed action counts, in the Awww! v1 field order."}
+      }
+    }
+  },
+  "page": {"title": "Awww! Journal", "url": "web/index.php"},
+  "npc_tab": {"title": "Awww!", "url": "web/npc.php"},
+  "ingame_page": "ingame/index.html",
+  "load_script": "AwwwChim4Bridge"
+}

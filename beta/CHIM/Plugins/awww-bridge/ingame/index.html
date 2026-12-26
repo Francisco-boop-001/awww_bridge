@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Awww! Journal</title>
+    <link rel="stylesheet" href="../web/journal.css">
+    <script src="../../../../PrismaUI/views/CHIM/plugin_bridge.js"></script>
+</head>
+<body data-mode="game">
+    <main id="awww-journal" class="awww-journal">
+        <header>
+            <h1 id="journal-title">Awww! Journal</h1>
+            <p id="journal-summary">Recorded Awww! scenes for this CHIM save.</p>
+        </header>
+
+        <p class="awww-journal__identity-note">
+            These are past observations linked to CHIM character records. An FF runtime reference can be reused;
+            a journal entry does not verify which actor currently holds it.
+        </p>
+
+        <section aria-labelledby="journal-list-heading">
+            <h2 id="journal-list-heading">Recorded scenes</h2>
+            <div class="awww-journal__filter">
+                <label for="journal-filter">Filter by CHIM character ID</label>
+                <select id="journal-filter" name="characterId">
+                    <option value="">All recorded characters</option>
+                </select>
+                <button id="journal-load" type="button">Show journal</button>
+            </div>
+            <p id="journal-status" class="awww-journal__status" role="status" aria-live="polite">
+                Connecting to CHIM…
+            </p>
+            <ol id="journal-items" class="awww-journal__items"></ol>
+        </section>
+    </main>
+
+    <script src="../web/journal.js"></script>
+</body>
+</html>
