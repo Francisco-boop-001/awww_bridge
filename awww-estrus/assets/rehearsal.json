@@ -1,0 +1,38 @@
+{
+  "scripts": [
+    {
+      "name": "Rendezvous",
+      "description": "One approved approach to a marked object. The game checks the agreement again before taking a step.",
+      "params": [
+        { "name": "walker", "type": "form", "default": 1 },
+        { "name": "spot", "type": "form", "default": 1 },
+        { "name": "ticket", "type": "string", "default": "" }
+      ],
+      "program": [
+        {
+          "type": "if",
+          "cond": {
+            "left": {
+              "call": {
+                "script": "AwwwChim4EstrusRehearsal",
+                "function": "CanWalk",
+                "args": [ { "param": "walker" }, { "param": "spot" }, { "param": "ticket" } ]
+              }
+            }
+          },
+          "on_fail": "abort",
+          "then": [
+            { "type": "set", "var": "companion", "value": { "param": "walker" } },
+            {
+              "type": "approach",
+              "actor": { "var": "companion" },
+              "target": { "param": "spot" },
+              "on_fail": "abort",
+              "retries": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

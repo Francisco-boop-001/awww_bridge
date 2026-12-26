@@ -1,0 +1,6 @@
+/artifacts/
+/tasks/
+/game/compile-imports/CHIM_API.psc
+__pycache__/
+*.pyc
+.phpunit.cache/

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Awww! · Estrus</title>
+<link rel="stylesheet" href="panel.css">
+<script src="../../../../PrismaUI/views/CHIM/plugin_bridge.js"></script>
+<script defer src="panel.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Awww! <span>·</span> Estrus</h1>
+    <button id="back">‹ Plugins</button>
+  </header>
+  <nav aria-label="Awww! Estrus">
+    <button type="button" id="voiceTab" aria-controls="voice" aria-pressed="true">Voice &amp; recall</button>
+    <button type="button" id="fieldTab" aria-controls="field" aria-pressed="false">On the road</button>
+    <button type="button" id="actionTab" aria-controls="actions" aria-pressed="false">Actions</button>
+  </nav>
+  <div class="layout" id="actions" hidden>
+    <section>
+      <h2>Send a signal</h2>
+      <p>Face the trapped companion at close range. You can give one signal while you can see each other.</p>
+      <div class="choices">
+        <button data-op="keep_watch">Keep watch</button>
+        <button data-op="give_space">Give space</button>
+      </div>
+      <h2>Practice a lookout</h2>
+      <p>Agree on a fallback plan in conversation. Aim at a fixed object to mark it, or at your companion to stop practice.</p>
+      <div class="choices">
+        <button data-op="drill_mark">Mark landmark</button>
+        <button data-op="drill_stop">End practice</button>
+      </div>
+      <small>Keep your aim steady as this window closes. You approve the walk separately.</small>
+    </section>
+    <aside>
+      <h2>Check in</h2>
+      <p id="checkinHint">Enable follow-ups under On the road.</p>
+      <div class="choices" id="checkinActions">
+        <button data-op="agreement">Consider tomorrow</button>
+        <button data-op="decline_agreement">Decline proposal</button>
+        <button data-op="follow_up">Meet now</button>
+        <button data-op="cancel_agreement">Withdraw</button>
+        <button data-op="task">Review a CHIM task</button>
+      </div>
+      <small>Each choice opens a separate question. A CHIM task can outlast a reload or uninstall.</small>
+    </aside>
+  </div>
+  <div class="layout" id="settings">
+    <form id="preferences">
+      <fieldset disabled>
+      <div id="voice">
+        <h2>Reactions</h2>
+        <label class="toggle"><span>Cries<small>Each confirmed climax can prompt a separate cry.</small></span><input type="checkbox" id="cries"></label>
+        <label class="toggle"><span>Stage remarks<small>Let the character speak when the situation changes.</small></span><input type="checkbox" id="reactions"></label>
+        <label class="slider" for="chance"><span>Chance per moment</span><output for="chance"></output><input id="chance" type="range"></label>
+        <label class="slider" for="cooldown"><span>Time between remarks</span><output for="cooldown"></output><input id="cooldown" type="range"></label>
+        <label class="slider" for="aftermath"><span>Recall after release</span><output for="aftermath"></output><input id="aftermath" type="range"></label>
+      </div>
+      <div id="field" hidden>
+        <h2>Signals &amp; agreements</h2>
+        <p>Choose a signal in Actions. What your companion sees you do next matters.</p>
+        <label class="slider" for="sample_seconds"><span>Second look after</span><output for="sample_seconds"></output><input id="sample_seconds" type="range"></label>
+        <label class="toggle"><span>Follow-ups tomorrow<small>After a direct conversation, open Actions to consider a check-in. Each agreement needs separate approval.</small></span><input type="checkbox" id="promises"></label>
+        <small>Switching this off clears plugin reminders on this timeline. Separate CHIM tasks can outlast a reload or uninstall.</small>
+      </div>
+      </fieldset>
+    </form>
+    <aside id="speech" aria-labelledby="phase">
+      <div class="row">
+        <h2 id="phase">Checking scene</h2>
+        <button id="refresh" aria-label="Refresh delivery status" title="Refresh delivery status">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9A8.5 8.5 0 1 0 19 17M20 3v6h-6"/></svg>
+        </button>
+      </div>
+      <dl><div><dt>Delivered</dt><dd id="heard">—</dd></div><div><dt>Waiting</dt><dd id="pending">—</dd></div></dl>
+      <p id="outcome" aria-live="polite">Checking the last game report.</p>
+      <p id="delivery"></p>
+      <p class="note">Delivery includes voice or text. Scene recall ends on load.<span id="pacing"></span></p>
+    </aside>
+    <aside id="guide" hidden>
+      <h2>Try a lookout</h2>
+      <ol>
+        <li>Ask a companion about a fallback spot.</li>
+        <li>After you both agree, mark a landmark in Actions. Approve one walk and hold your position.</li>
+        <li>Leave together and retest it on your return. A second companion can learn by trying it.</li>
+      </ol>
+      <button id="forget" disabled>Forget encounters &amp; check-ins</button>
+      <div id="verify" hidden>
+        <small>Clear private recall, return cues and reminders on this timeline? This keeps live reactions, rehearsal, CHIM tasks and history.</small>
+        <div class="choices"><button id="cancel">Keep</button><button id="confirmForget">Clear cues</button></div>
+      </div>
+    </aside>
+  </div>
+  <footer>
+    <button id="defaults" disabled>Restore defaults</button>
+    <span id="feedback" role="status">Loading settings…</span>
+    <button id="apply" disabled>Apply changes</button>
+  </footer>
+</main>
+</body>
+</html>

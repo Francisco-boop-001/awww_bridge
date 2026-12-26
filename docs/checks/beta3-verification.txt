@@ -1,0 +1,100 @@
+Clean legacy 60bf604e88cc345a5ec109c4055c1af83b9fb707
+Game API source matches tagged source
+{"id":"awww-estrus","version":"1.0.0-beta.3","folder_hash":"7557e9261000e9e944579a2c4aca34ee4f4b9f402018b91acd847ea539437ba7","files":17,"size":178487,"warnings":[]}
+domain encounter checks passed
+PASS: 5070 generated IDs, 247 valid variants, 194 poses in both tenses.
+PHPUnit 13.4.5 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.4.29
+
+.........................                                         25 / 25 (100%)
+
+Time: 00:01.699, Memory: 28.00 MB
+
+OK (25 tests, 352 assertions)
+PASS: actual CHIM bridge, 3 frame sizes, seven settings, nine direct control choices, three pages, shared limits, confirmation before forget, changed-only save, refusal, reset and offline status.
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.363s
+
+OK
+test_abandoned_stop_never_posts_a_verdict_without_its_ack (__main__.CompiledCallbacks.test_abandoned_stop_never_posts_a_verdict_without_its_ack) ... ok
+test_count_advances_while_first_offer_is_in_flight (__main__.CompiledCallbacks.test_count_advances_while_first_offer_is_in_flight) ... ok
+test_decreasing_counter_cannot_refresh_context (__main__.CompiledCallbacks.test_decreasing_counter_cannot_refresh_context) ... ok
+test_early_verdict_preserves_unsignalled_final_count (__main__.CompiledCallbacks.test_early_verdict_preserves_unsignalled_final_count) ... ok
+test_estrus_first_and_conflicting_reports (__main__.CompiledCallbacks.test_estrus_first_and_conflicting_reports) ... ok
+test_ff_proof_reports_lifecycle_and_live_sample (__main__.CompiledCallbacks.test_ff_proof_reports_lifecycle_and_live_sample) ... ok
+test_game_controls_preserve_a_busy_ticket_for_bounded_retry (__main__.CompiledCallbacks.test_game_controls_preserve_a_busy_ticket_for_bounded_retry) ... ok
+test_gameplay_boundaries (__main__.CompiledCallbacks.test_gameplay_boundaries) ... ok
+test_heartbeat_and_phase_change_each_submit_only_once (__main__.CompiledCallbacks.test_heartbeat_and_phase_change_each_submit_only_once) ... ok
+test_invalid_observation_does_not_refresh_old_evidence (__main__.CompiledCallbacks.test_invalid_observation_does_not_refresh_old_evidence) ... ok
+test_late_after_ack_and_before_ack (__main__.CompiledCallbacks.test_late_after_ack_and_before_ack) ... ok
+test_late_native_initialization_preserves_current_run (__main__.CompiledCallbacks.test_late_native_initialization_preserves_current_run) ... ok
+test_loss_without_a_verified_stop_has_no_aftermath (__main__.CompiledCallbacks.test_loss_without_a_verified_stop_has_no_aftermath) ... ok
+test_newer_scene_asks_server_to_reconcile_phase (__main__.CompiledCallbacks.test_newer_scene_asks_server_to_reconcile_phase) ... ok
+test_old_actor_event_cannot_end_new_owned_thread (__main__.CompiledCallbacks.test_old_actor_event_cannot_end_new_owned_thread) ... ok
+test_only_neutral_eligible_stops_reserve_an_outcome (__main__.CompiledCallbacks.test_only_neutral_eligible_stops_reserve_an_outcome) ... ok
+test_outcome_failure_does_not_wake_a_pulse (__main__.CompiledCallbacks.test_outcome_failure_does_not_wake_a_pulse) ... ok
+test_overlapping_work_cannot_replace_the_tagged_stop (__main__.CompiledCallbacks.test_overlapping_work_cannot_replace_the_tagged_stop) ... ok
+test_poll_detects_change_once (__main__.CompiledCallbacks.test_poll_detects_change_once) ... ok
+test_reentrant_escape_is_delivered_once_after_its_stop_ack (__main__.CompiledCallbacks.test_reentrant_escape_is_delivered_once_after_its_stop_ack) ... ok
+test_resolution_bit_is_independent_of_actor_and_load_numbers (__main__.CompiledCallbacks.test_resolution_bit_is_independent_of_actor_and_load_numbers) ... ok
+test_resolved_and_missing_results_across_fourteen_actual_runs (__main__.CompiledCallbacks.test_resolved_and_missing_results_across_fourteen_actual_runs) ... ok
+test_result_during_final_scene_validation (__main__.CompiledCallbacks.test_result_during_final_scene_validation) ... ok
+test_result_while_another_actor_is_sending_a_pulse (__main__.CompiledCallbacks.test_result_while_another_actor_is_sending_a_pulse) ... ok
+test_same_actor_recapture_cannot_clear_an_acknowledged_verdict_before_send (__main__.CompiledCallbacks.test_same_actor_recapture_cannot_clear_an_acknowledged_verdict_before_send) ... ok
+test_stop_during_an_active_request (__main__.CompiledCallbacks.test_stop_during_an_active_request) ... ok
+test_stop_during_the_estrus_marker_read (__main__.CompiledCallbacks.test_stop_during_the_estrus_marker_read) ... ok
+test_unresolved_recaptures_stay_neutral_even_when_old_slot_is_evicted (__main__.CompiledCallbacks.test_unresolved_recaptures_stay_neutral_even_when_old_slot_is_evicted) ... ok
+test_verdict_during_field_stop_survives_until_terminal_ack (__main__.CompiledCallbacks.test_verdict_during_field_stop_survives_until_terminal_ack) ... ok
+test_wrong_tag_reused_marker_and_load_reset (__main__.CompiledCallbacks.test_wrong_tag_reused_marker_and_load_reset) ... ok
+
+----------------------------------------------------------------------
+Ran 30 tests in 0.486s
+
+OK
+PHPUnit 13.4.5 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.4.29
+
+..............                                                    14 / 14 (100%)
+
+Time: 00:06.490, Memory: 22.00 MB
+
+OK (14 tests, 270 assertions)
+196 promise checks passed
+..............
+----------------------------------------------------------------------
+Ran 14 tests in 0.182s
+
+OK
+.............................
+----------------------------------------------------------------------
+Ran 29 tests in 0.929s
+
+OK
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 0.161s
+
+OK
+artifacts\release\beta.3\Awww-Estrus-CHIM4-1.0.0-beta.3-MO2.zip 56df93828e967c06a08a74480ad17ac5c741cc2085f581ebd32222a66c45c826
+artifacts\release\beta.3\Awww-Estrus-CHIM4-1.0.0-beta.3-MO2.zip 56df93828e967c06a08a74480ad17ac5c741cc2085f581ebd32222a66c45c826
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.270s
+
+OK
+PASS: 24 verified runtime files; SHA256 56df93828e967c06a08a74480ad17ac5c741cc2085f581ebd32222a66c45c826
+{"id":"awww-estrus","version":"1.0.0-beta.3","folder_hash":"7557e9261000e9e944579a2c4aca34ee4f4b9f402018b91acd847ea539437ba7","files":17,"size":178487,"warnings":[]}
+artifacts\extracted\8f1ff140cd0c45a7ac37440c3514556f
+Peer reader and validator PASS 1.0.0-beta.3 24 files
+Validated 18 PHP files
+All 22 host check groups verified, no remaining test server PID files or bootstrapping passwords
+Archive 56df93828e967c06a08a74480ad17ac5c741cc2085f581ebd32222a66c45c826
+Size 89373
+Both frozen archives intact
+Two independent packages, no path collision: 18 24
+
+
+Native PostgreSQL evidence  artifacts/host/run-20261226T212733Z-3e0b4ac6/host-proof.json

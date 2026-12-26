@@ -1,0 +1,76 @@
+* { box-sizing:border-box }
+:root { color-scheme:dark; --ink:#f2f1e8; --dim:#b3c4c0; --gold:#ebce89; --line:#425959; --night:#102123 }
+body { margin:0; min-height:100vh; background:linear-gradient(120deg,#101d20,#112427 72%,#182d2f); color:var(--ink); font:16px/1.35 "Segoe UI",sans-serif }
+main { max-width:1040px; margin:auto; padding:clamp(18px,3vw,38px) }
+header,footer,.row,.toggle { display:flex; gap:14px; align-items:center; justify-content:space-between }
+header { border-bottom:1px solid var(--line); padding-bottom:16px }
+h1,h2,legend,dd { margin:0; padding:0; font:normal 26px/1.12 Georgia,serif }
+h1 { font-size:clamp(28px,4vw,42px) }
+h2,legend { color:var(--gold) }
+button { font:inherit; padding:9px 16px; border:1px solid var(--line); background:none; color:var(--ink); cursor:pointer }
+button:enabled:hover { border-color:var(--gold); color:var(--gold) }
+button:disabled { opacity:.52; cursor:default }
+:focus-visible { outline:2px solid var(--gold); outline-offset:4px }
+.layout { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(244px,1fr); gap:clamp(20px,5vw,60px); margin:24px 0 }
+fieldset { margin:0; padding:0; border:none; min-inline-size:0 }
+.toggle { margin:14px 0 }
+small,dt,.note,#feedback { display:block; font:14px/1.4 "Segoe UI",sans-serif; color:var(--dim) }
+label { cursor:pointer }
+input { margin:0; accent-color:var(--gold); cursor:pointer }
+input[type=checkbox] { appearance:none; width:46px; height:24px; flex:none; border:1px solid #79908f; border-radius:16px; padding:4px; background:#0b191c }
+input[type=checkbox]::before { content:""; display:block; width:14px; height:14px; border-radius:50%; background:#95a7a3 }
+input[type=checkbox]:checked { background:var(--gold); border-color:var(--gold) }
+input[type=checkbox]:checked::before { margin-left:auto; background:#102123 }
+.slider { display:grid; grid-template-columns:1fr auto; margin-top:16px }
+.slider output,dd { color:var(--gold); font-variant-numeric:tabular-nums }
+input[type=range] { width:100%; grid-column:1/-1; margin:6px 0 0 }
+.slider:has(:disabled) { opacity:.52 }
+aside { padding-left:clamp(20px,4vw,44px); border-left:1px solid var(--line) }
+#refresh { padding:5px; border:none; display:grid }
+svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.7 }
+dl { display:flex; gap:36px; margin:26px 0 18px }
+dl div { display:flex; flex-direction:column-reverse }
+dd { color:var(--ink); font-size:38px }
+p { margin:12px 0 }
+.note { padding-top:16px; margin-top:21px; border-top:1px solid var(--line) }
+footer { padding-top:18px; border-top:1px solid var(--line) }
+#apply { color:#162528; background:var(--gold); border-color:var(--gold); font-weight:600 }
+#apply:enabled:hover { background:#f9e9b0 }
+#feedback { flex:1; text-align:right }
+@media(max-width:620px){
+  .layout { grid-template-columns:1fr; gap:18px; margin:18px 0 }
+  aside { border:none; border-top:1px solid var(--line); padding:16px 0 0 }
+  dl { margin:10px 0; gap:26px }
+  dl div { flex-direction:row-reverse; align-items:center; gap:8px }
+  dd { font-size:26px }
+  .note { padding-top:0; margin:0; border:0 }
+  footer { flex-wrap:wrap; gap:8px }
+  button { padding:9px 12px }
+  #feedback { flex:1 0 100%; text-align:left; order:3 }
+}
+[hidden]{display:none!important}
+h1 span {color:var(--gold)}
+header {padding-bottom:8px;border:none}
+nav {display:flex;gap:22px;border-bottom:1px solid var(--line)}
+nav button {padding:7px 0 10px;color:var(--dim);border:0;border-bottom:2px solid transparent}
+nav button[aria-pressed=true] {border-color:var(--gold);color:var(--gold)}
+#pacing {display:block;margin-top:7px}
+#delivery {font-size:14px;color:var(--gold)}
+#guide ol {padding-left:22px}
+#guide li{padding-left:4px;margin-bottom:10px}
+#guide li::marker{color:var(--gold);font-family:Georgia,serif}
+#guide button{font-size:14px;padding:8px 12px}
+.choices {display:flex;gap:12px;margin-top:12px}
+#field small{max-width:36em}
+@media(min-width:621px) and (max-height:675px) {
+  main{padding:18px 26px}.layout{margin:18px 0} h1{font-size:32px} h2{font-size:23px} footer{padding-top:12px}
+}
+
+nav button[aria-pressed=false]:enabled:hover{border-color:transparent}
+#actions h2:not(:first-child){margin-top:24px}
+#actions p{margin:10px 0}
+#actions small{margin-top:12px}
+#actions button{padding:9px 13px}
+#actions .choices{flex-wrap:wrap;gap:8px}
+#checkinActions [data-op="follow_up"]{color:var(--gold)}
+@media(max-width:480px){nav{gap:14px;font-size:14px} #actions button{font-size:14px;padding:8px 10px}}

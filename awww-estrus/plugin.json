@@ -1,0 +1,120 @@
+{
+  "id": "awww-estrus",
+  "name": "Awww! · Estrus",
+  "version": "1.0.0-beta.3",
+  "description": "Private reactions, witnessed signals, room warnings, voluntary lookout practice and optional follow-ups. Ordinary Awww! touches use the separate awww-bridge component.",
+  "api": "^1.0",
+  "games": [
+    "skyrim"
+  ],
+  "entry": "Awww\\Estrus\\Plugin",
+  "autoload": {
+    "psr-4": {
+      "Awww\\Estrus\\": "src/"
+    }
+  },
+  "load_script": "AwwwChim4EstrusLoader",
+  "requires": {
+    "game_files": [
+      "AwwwChim4Estrus.esp",
+      "EstrusOStim.esp",
+      "OStim.esp"
+    ],
+    "script_extender": [
+      "OStim"
+    ]
+  },
+  "hooks": [
+    "plugin.turn.requested",
+    "plugin.settings.changed",
+    "dialogue.request.received",
+    "dialogue.context.sections",
+    "dialogue.reply.completed",
+    "dialogue.unprompted.decide",
+    "dialogue.response.schema",
+    "dialogue.reply.checked",
+    "plugin.turn.completed",
+    "npc.plan.finished"
+  ],
+  "event_types": {
+    "cry": {
+      "description": "A confirmed actor counter increased.",
+      "visible_to_npcs": false
+    },
+    "stage": {
+      "description": "A verified change or a prolonged stage offers a short reaction.",
+      "visible_to_npcs": false
+    }
+  },
+  "settings": {
+    "cries": {
+      "type": "boolean",
+      "default": true,
+      "label": "Play Cries",
+      "description": "Offer one short spoken reaction for each newly confirmed climax. New cries get the first opportunity. A waiting remark can take a turn between cries.",
+      "group": "Voice"
+    },
+    "reactions": {
+      "type": "boolean",
+      "default": true,
+      "label": "Play Stage Remarks",
+      "description": "Let the character respond spontaneously when the situation changes or a struggle lasts.",
+      "group": "Voice"
+    },
+    "chance": {
+      "type": "integer",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "label": "Stage Remark Chance (%)",
+      "description": "Roll once per eligible moment. This setting has no effect on cries.",
+      "group": "Voice"
+    },
+    "cooldown": {
+      "type": "integer",
+      "default": 25,
+      "min": 5,
+      "max": 120,
+      "label": "Time Between Remarks (Seconds)",
+      "description": "Minimum interval between stage remarks. Cries keep their own queue.",
+      "group": "Voice"
+    },
+    "aftermath": {
+      "type": "integer",
+      "default": 30,
+      "min": 0,
+      "max": 60,
+      "label": "Recall After Release (Minutes)",
+      "description": "Keep recent context available for direct questions during this load. Zero turns off aftermath recall.",
+      "group": "Dialogue"
+    },
+    "sample_seconds": {
+      "type": "integer",
+      "default": 3,
+      "min": 1,
+      "max": 10,
+      "label": "Signal Observation Interval (Seconds)",
+      "description": "How long to wait before checking whether the player stayed visible or moved back. Applies to the next encounter.",
+      "group": "Dialogue"
+    },
+    "promises": {
+      "type": "boolean",
+      "default": false,
+      "label": "Enable Follow-up Agreements",
+      "description": "Offer a private, save-aware check-in tomorrow after a companion asks. Any lasting CHIM task needs separate consent. Turning this off clears this save’s reminders.",
+      "group": "Dialogue"
+    }
+  },
+  "ingame_page": "ingame/index.html",
+  "actions": {
+    "Rendezvous": {
+      "confirmation": "none",
+      "game": {
+        "script": "AwwwChim4EstrusRehearsal"
+      }
+    }
+  },
+  "content": {
+    "scripts": "assets/rehearsal.json"
+  }
+}

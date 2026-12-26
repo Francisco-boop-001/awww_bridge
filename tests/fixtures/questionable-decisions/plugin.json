@@ -1,0 +1,9 @@
+{
+  "id": "questionable-decisions",
+  "name": "Synthetic Department service consumer",
+  "version": "1.0.0",
+  "api": "^1.0",
+  "suggests": {
+    "awww-estrus": "*"
+  }
+}
