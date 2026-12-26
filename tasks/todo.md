@@ -199,3 +199,18 @@ The implementation plan is in [docs/superpowers/plans/2026-12-06-awww-stage-reac
 - Fixed all three root causes in `server/lib/estrus_voice.php`, `server/lib/estrus_reaction.php`, and `server/prompts.php`.
 - Verified in `DwemerAI4Skyrim3-test2`: PHP lint passed, `tests/run.php` passed (`OK 528 checks`), Python tests passed (3/3), Papyrus contracts passed (3/3), `unified_actor_pg.php` passed (`OK 80 isolated PostgreSQL actor integration checks`), and the full network-isolated CHIM HTTP transport probe passed (31 settings checks, 12 ordered organic cries, 5 organic long-stage holds in 3.4s).
 - Bumped version to `0.1.0-dev.26` (server-only update; reuses the five `dev.22` Skyrim runtime files). `awww_bridge-0.1.0-dev.26.dwpkg` SHA-256: `4bbfb9fb1bb33e513824b2636eacc3d61c8d983548b4aac4513fa41ff6b28ae1`. `AwwwCHIMBridge-0.1.0-dev.26.zip` SHA-256: `cff3364687f8ce3a6ed7d0c6ab5db4b66d7e4ae569715caf7c1bf1ad3cb15a10`. `chim-plugin.tar.gz` SHA-256: `75b5d2ed2c0e1ac8110b3ac545f1c920d8bd6678794dac13a187384af68d3daa`.
+
+# Fix remaining cry repeat fallbacks from dev.26 live logs
+
+- [x] Add failing regression tests reproducing live cries `78578` (4-word run with 2 fillers) and `78579` (missing `ahh` breath filler) and asserting unheard vetoed cries do not record `recent_cries`.
+- [x] Expand breath fillers in `awwwEstrusRepeated()`, require >= 3 content words for 4-word contiguous run matches, and move `awwwEstrusApproveCry()` to wire delivery (`awwwEstrusCryWire`).
+- [x] Verify with PHP lint, `tests/run.php`, Python unit tests, Papyrus contracts, `unified_actor_pg.php`, and the isolated CHIM HTTP transport probe.
+- [x] Record review notes (keep `manifest.json` at `0.1.0-dev.26` until requested).
+
+## Review
+
+- Expanded `$common` in `awwwEstrusRepeated()` with `by` and all breath spellings (`ahh`, `aaah`, `aahh`, `haah`, `oohh`, `uh`, `uhh`, `nngh`, `hnn`, `hhn`, `nnh`, `hnh`, `mmh`, `gah`, `gaah`, `gaaah`) so breath variations no longer count as content words.
+- Required at least 3 non-filler content words before flagging a 4-word contiguous run repeat, and changed the cry content-overlap threshold to strict majority (`2 * $shared > max(...)`) while keeping `>=` for stage reactions, fixing both `78578`/`78579` and 50% ties on signature openers.
+- Moved `awwwEstrusApproveCry()` from `prompts.php` (pre-TTS) into `awwwEstrusCryWire()` (at wire delivery), keeping `awwwEstrusClaimView() !== null` as the pre-TTS gate so unheard/stalled cries never pollute `recent_cries`.
+- Verified in `DwemerAI4Skyrim3-test2`: PHP lint passed, `tests/run.php` passed (`OK 530 checks`), Python tests passed (3/3), Papyrus contracts passed (3/3), `unified_actor_pg.php` passed (`OK 80 isolated PostgreSQL actor integration checks`), and the full network-isolated CHIM HTTP transport probe passed (31 settings checks, 12 ordered organic cries, 5 organic long-stage holds in 3.6s, and the new `74-11` unheard-cry `recent_cries` check).
+- Bumped version to `0.1.0-dev.27` (server-only update; reuses the five `dev.22` Skyrim runtime files). `awww_bridge-0.1.0-dev.27.dwpkg` SHA-256: `f6e04d8ee8cbaf8f67b3cfc067be3349a7977ee5ad7e2774c62d7ab28e7f4af0`. `AwwwCHIMBridge-0.1.0-dev.27.zip` SHA-256: `0d9e842244c92fd4b38d540ce435e938457a9400d8db941a5a3bce0093e7466f`. `chim-plugin.tar.gz` SHA-256: `5b324307bb7b6640ff300bb9b102ad9d9d975bc487e89db8595dda525a262ed5`.

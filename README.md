@@ -1,5 +1,15 @@
 # Awww! to CHIM
 
+## Cry repeat-history fixes in 0.1.0-dev.27
+
+**Coming from dev.22–dev.26, update only the Awww! server plugin.** Keep your current Skyrim bridge. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.
+
+- Added `by` and all breath spellings (`ahh`, `aaah`, `aahh`, `haah`, `oohh`, `uh`, `uhh`, `nngh`, `hnn`, `hhn`, `nnh`, `hnh`, `mmh`, `gah`, `gaah`, `gaaah`) to the cry repeat filler list so breath variants no longer count as content words.
+- Required at least 3 non-filler content words before flagging a 4-word contiguous run repeat, and switched cry content-overlap checks to strict majority (`2 * shared > max(...)`) while keeping `>=` for stage reactions.
+- Recorded `recent_cries` only when a cry is accepted at wire delivery so timed-out or unheard cries cannot poison later counts.
+
+See [the disposable gameplay check](docs/checks/acceptance-estrus.md#cry-repeat-history-fixes-in-010-dev27).
+
 ## Filter fixes for organic Estrus speech in 0.1.0-dev.26
 
 **Coming from dev.22, dev.23, dev.24, or dev.25, update only the Awww! server plugin.** Keep your current Skyrim bridge. Use one copy of the bridge. No change to ShARMAT or CHIM core is required.

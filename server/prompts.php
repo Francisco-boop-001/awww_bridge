@@ -69,7 +69,7 @@ $GLOBALS['PROMPTS'][$gameRequest[0]] = [
             $player = trim((string) ($GLOBALS['PLAYER_NAME'] ?? ''));
             $names = [$player, explode(' ', $player, 2)[0], $prepared['name'] ?? '', $listener];
             $approved = awwwEstrusCryLine($prepared, $line, $names);
-            if (isset($prepared['scope']) && !awwwEstrusApproveCry($prepared, $approved)) {
+            if (isset($prepared['scope']) && awwwEstrusClaimView($prepared) === null) {
                 return '';
             }
             return $GLOBALS['awww_estrus_cry_sound'] = $approved;

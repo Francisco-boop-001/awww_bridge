@@ -73,8 +73,8 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent, b
     if (!$words) {
         return true;
     }
-    $common = awwwEstrusReactionSignature("the a an it is was are this that my I am i'm it's and to of in on me for no not again" .
-        ($cry ? ' ah hah oh ohh ooh aah huh ugh ngh' : ''));
+    $common = awwwEstrusReactionSignature("the a an it is was are this that my I am i'm it's and to of in on by me for no not again" .
+        ($cry ? ' ah ahh aah aaah aahh hah haah oh ohh ooh oohh uh uhh ugh ngh nngh hnn hhn nnh hnh huh mmh gah gaah gaaah' : ''));
     $content = static fn(array $tokens): array => array_values(array_unique(array_diff($tokens, $common)));
     $current = $content($words);
     foreach ($recent as $past) {
@@ -87,13 +87,16 @@ function awwwEstrusRepeated(#[SensitiveParameter] string $text, array $recent, b
             return true;
         }
         $shared = count(array_intersect($current, $other));
-        if ($shared >= 2 && 2 * $shared >= max(count($current), count($other))) {
+        if ($shared >= 2 && ($cry
+            ? 2 * $shared > max(count($current), count($other))
+            : 2 * $shared >= max(count($current), count($other)))) {
             return true;
         }
-        // Also catch a borrowed run of four words within a longer, otherwise different sentence.
+        // Also catch a borrowed run of four words when at least three are non-filler content words.
         $previous = implode(' ', $past);
         for ($i = 3; $i < count($words); ++$i) {
-            if (str_contains($previous, implode(' ', array_slice($words, $i - 3, 4)))) {
+            $window = array_slice($words, $i - 3, 4);
+            if (count(array_diff($window, $common)) >= 3 && str_contains($previous, implode(' ', $window))) {
                 return true;
             }
         }
@@ -254,6 +257,6 @@ function awwwEstrusCryWire(string $name, ?string $sound = null, ?array $prepared
     return awwwEstrusSpeechWire($name, static function (string $text, string $phonetic) use ($sound, $prepared): bool {
         $expected = $sound ?? ($GLOBALS['awww_estrus_cry_sound'] ?? null);
         return $text === $expected && ($phonetic === '' || $phonetic === $expected) &&
-            ($prepared === null || awwwEstrusClaimView($prepared) !== null);
+            ($prepared === null || awwwEstrusApproveCry($prepared, $text));
     });
 }

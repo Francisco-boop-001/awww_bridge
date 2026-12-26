@@ -1432,6 +1432,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             try:
                 stuck = executor.submit(offer_cry, 2, 1, mark="74-11", stamp=rejected, veto=True)
                 wait_for(self.trace / ("cry-" + md5(actor.encode()).hexdigest() + "-" + str(rejected)))
+                assert not json.loads(self.sql(state)).get("recent_cries"), "unheard cry must not pollute recent_cries before wire delivery"
                 started = time.monotonic()
                 time.sleep(6.1)
                 assert stage(2, scene, 1, mark="74-11", mode="hold") == [], "fresh voice still has priority"
@@ -1445,6 +1446,7 @@ echo awwwEstrusCommit($db, $npc, ['fail_fixture' => true]) ?? 'unconfirmed', PHP
             finally:
                 stall.unlink(missing_ok=True)
             assert stuck.result(timeout=5) and not spoken_rows(rejected)
+            assert len(json.loads(self.sql(state)).get("recent_cries", [])) == 1, "only the delivered cry may enter recent_cries"
         print("PASS provider stall beyond 15s yielded to a hold and the next cry with no stale frame or history", flush=True)
         # A model can ignore cancellation for longer than the whole next
         # opportunity. Keep only the still-current generation exclusive.

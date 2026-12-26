@@ -183,6 +183,18 @@ require_once __DIR__ . '/../server/lib/estrus_reaction.php';
     check(!awwwEstrusRepeated("Steady... brass doesn't tire, and my knees are about to give out before it does.", $liveReactRecent),
         'distinct longer reaction sharing two nouns with a short prior line must survive');
 
+    // dev.26 live Twilla regressions (78578 and 78579): filler-heavy 4-word runs and breath spellings.
+    $cry78578Base = $liveCryBase;
+    $cry78578Base['recent'] = [awwwEstrusReactionSignature("Oh, gods, Oblivion's rafters, I'm breaking apart again!")];
+    $cry78578 = "Ohh - damn the brass gears, I'm - I'm breaking apart again - ah!";
+    check(awwwEstrusCryLine($cry78578Base, $cry78578, ['Hawke', 'Twilla Thistlewink']) === $cry78578,
+        'four-word run with only two content words must not reject a fresh organic cry');
+    $cry78579Base = $liveCryBase;
+    $cry78579Base['recent'] = [awwwEstrusReactionSignature("Oblivion's - ahh, gods, brass and fire, I'm breaking -")];
+    $cry78579 = "Oh gods - Dibella's silk, not again - ahh, I'm breaking apart!";
+    check(awwwEstrusCryLine($cry78579Base, $cry78579, ['Hawke', 'Twilla Thistlewink']) === $cry78579,
+        'breath spelling ahh must not count as a content word toward cry repeat overlap');
+
     $filter = awwwEstrusCryWire('Actor A', 'Ah!');
     $frame = "Actor A|ScriptQueue|Ah!/fear/Hawke///1/Lydia/abc\r\n";
     $expected = "Actor A|ScriptQueue|Ah!/fear////1/explicit_disable_rechat/abc\r\n";
